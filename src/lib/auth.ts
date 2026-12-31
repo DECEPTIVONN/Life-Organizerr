@@ -553,6 +553,33 @@ export async function authorizeQrLoginSession(
 }
 
 /**
+ * Logs in using only a sync key, without Google or password.
+ */
+export async function loginWithSyncKey(
+  syncKey: string
+): Promise<{ ok: boolean; user?: AuthUser; message?: string }> {
+  const cleanKey = String(syncKey || '').trim().toUpperCase();
+  if (!cleanKey || cleanKey === 'USUARIO_UNICO') {
+    return { ok: false, message: 'Informe uma chave de sincronização válida.' };
+  }
+
+  const username = cleanKey.replace(/^MBC-/, '').split('-')[0].toLowerCase() || 'usuario';
+  const authUser: AuthUser = {
+    email: `${username}@lifeorganizer.app`,
+    username,
+    name: username,
+    syncKey: cleanKey,
+    provider: 'email'
+  };
+
+  try {
+    localStorage.setItem('mbc_sync_key', cleanKey);
+  } catch (e) {}
+
+  return { ok: true, user: authUser };
+}
+
+/**
  * Logs in immediately with an isolated Test/Demo account for exploration and testing.
  */
 export async function loginWithTestAccount(): Promise<{ ok: boolean; user: AuthUser }> {

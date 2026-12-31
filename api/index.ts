@@ -14,7 +14,7 @@ import {
   isSafeRedirectUrl
 } from "./security.js";
 import { pushRouter } from "./push.js";
-import { getSchedulerHealth, rearm } from "../src/server/scheduler.js";
+import { getSchedulerHealth, rearm } from "./server/scheduler.js";
 
 const app = express();
 

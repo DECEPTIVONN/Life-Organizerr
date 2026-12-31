@@ -31,6 +31,7 @@ import {
   loginWithEmailOrUsername, 
   loginWithGoogleProfile, 
   loginWithTestAccount,
+  loginWithSyncKey,
   isUsernameAvailable, 
   recoverAccountByEmail,
   createQrLoginSession,
@@ -351,6 +352,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     }
   };
 
+  const handleSyncKeyLogin = async () => {
+    setErrorMsg(null);
+    setLoading(true);
+    try {
+      const res = await loginWithSyncKey(linkSyncKeyInput);
+      if (res.ok && res.user) {
+        onSuccess(res.user, rememberMe);
+      } else {
+        setErrorMsg(res.message || 'Chave de sincronização inválida.');
+      }
+    } catch (err: any) {
+      setErrorMsg('Erro ao entrar com a chave de sincronização.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleTestAccountLogin = async () => {
     setErrorMsg(null);
     setLoading(true);
@@ -589,13 +607,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                       className="w-full px-3 py-2 bg-[#09090b] border border-zinc-700/80 rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-500"
                     />
                     <p className="text-[10px] text-zinc-500 leading-tight">
-                      Ao entrar com o Google, os dados associados a esta chave serão conectados à sua conta.
+                      Você pode vincular a chave e entrar sem usar o Google. O Google é opcional.
                     </p>
+                    <button
+                      type="button"
+                      onClick={handleSyncKeyLogin}
+                      disabled={loading || !linkSyncKeyInput.trim()}
+                      className="w-full h-10 mt-1 bg-white hover:bg-zinc-200 active:bg-zinc-300 text-black font-semibold text-xs rounded-full flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.985] disabled:opacity-50 cursor-pointer"
+                    >
+                      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Vincular chave e entrar</span>}
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleGoogleLogin(linkSyncKeyInput.trim())}
                       disabled={loading || !linkSyncKeyInput.trim()}
-                      className="w-full h-10 mt-1 bg-white hover:bg-zinc-200 active:bg-zinc-300 text-black font-semibold text-xs rounded-full flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.985] disabled:opacity-50 cursor-pointer"
+                      className="w-full h-10 mt-1 bg-[#18181c] hover:bg-[#222228] active:bg-[#121215] border border-zinc-700 text-white font-semibold text-xs rounded-full flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.985] disabled:opacity-50 cursor-pointer"
                     >
                       {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Entrar com Google e vincular chave</span>}
                     </button>
