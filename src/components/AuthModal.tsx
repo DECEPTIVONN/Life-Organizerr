@@ -994,6 +994,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                   <p className="text-xs text-zinc-400">
                     Aponte a câmera ou use o Life Organizer conectado no seu celular.
                   </p>
+                  <p className="text-[10px] text-zinc-500 mt-1">
+                    Para parear entre dispositivos diferentes, configure o Supabase em Configurações.
+                  </p>
                 </div>
 
                 {/* QR Code Container */}
