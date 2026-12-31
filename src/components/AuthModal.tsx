@@ -65,7 +65,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
   // QR Code Login states
   const [qrSession, setQrSession] = useState<QrLoginSession | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [qrTimer, setQrTimer] = useState<number>(300); // 5 minutes (300 seconds)
+  const [qrTimer, setQrTimer] = useState<number>(600); // 10 minutes (600 seconds)
 
   // Link existing account states
   const [linkSyncKeyInput, setLinkSyncKeyInput] = useState('');
@@ -86,7 +86,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     try {
       const session = await createQrLoginSession();
       setQrSession(session);
-      setQrTimer(300);
+      setQrTimer(600);
 
       const qrPayload = `${window.location.origin}/?qr_session=${session.sessionId}`;
       const url = await QRCode.toDataURL(qrPayload, {

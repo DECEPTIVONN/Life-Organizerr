@@ -466,7 +466,7 @@ export async function createQrLoginSession(): Promise<QrLoginSession> {
   const sessionRand = Math.random().toString(36).substring(2, 10).toUpperCase();
   const sessionId = `QR-LOG-${sessionRand}-${Date.now().toString(36).toUpperCase()}`;
   const now = Date.now();
-  const expiresAt = now + 5 * 60 * 1000; // 5 Minutes (300,000 ms)
+  const expiresAt = now + 10 * 60 * 1000; // 10 Minutes (600,000 ms)
 
   const session: QrLoginSession = {
     sessionId,
@@ -535,7 +535,7 @@ export async function authorizeQrLoginSession(
   if (Date.now() > session.expiresAt) {
     session.status = 'expired';
     await saveAuthRecord(`qr_session:${targetSessionId}`, session);
-    return { ok: false, message: 'Este código QR expirou (válido por 5 minutos). Gere um novo na tela de login.' };
+    return { ok: false, message: 'Este código QR expirou (válido por 10 minutos). Gere um novo na tela de login.' };
   }
 
   if (session.status === 'authorized') {
