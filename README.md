@@ -13,7 +13,7 @@ O APK mais recente é publicado automaticamente na release contínua [`android-l
 - **APK direto:** <https://github.com/DECEPTIVONN/Life-Organizerr/releases/download/android-latest/planner-latest.apk>
 - **Página de releases:** <https://github.com/DECEPTIVONN/Life-Organizerr/releases>
 
-Cada push no repositório gera um novo APK assinado e atualiza essa release.
+Cada push na `main`, tag `v*` ou execução manual gera um novo APK assinado e atualiza essa release. Pushes em outros branches geram apenas o artifact do workflow, sem publicar para os usuários.
 
 ---
 
@@ -28,6 +28,10 @@ Cada push no repositório gera um novo APK assinado e atualiza essa release.
 | Atualizações | Recarregar a página / deploy web | **Detecção automática de nova versão no GitHub Releases e download do APK** com instalador do Android |
 | Servidor de push dedicado | Necessário para Web Push confiável | **Não precisa**: o agendamento é local no aparelho |
 | Abertura pela notificação | Depende de Service Worker | **Abre o app direto na aba correspondente** (Checklist, Rotina, Lembretes, Notas, Agenda, Revisões) |
+| Ações na notificação | Não | **Concluir tarefa** e **Adiar 10 min** direto na notificação (lembretes, timers e Pomodoro também adiam 10 min) |
+| Ciclos de Pomodoro | Só com o app aberto | **Todos os ciclos de foco/pausa agendados no Android** ao iniciar a sessão |
+| Backup dos dados | Exportação pelo navegador | **Exportação pelo menu de compartilhar/salvar do Android** e restauração por arquivo JSON |
+| Permissões e bateria | Manual | **Assistente ao retomar o app** com atalhos para notificações, alarmes exatos e otimização de bateria |
 
 ### Permissões Android usadas
 
@@ -37,24 +41,29 @@ Cada push no repositório gera um novo APK assinado e atualiza essa release.
 - `WAKE_LOCK` — acordar o aparelho para disparar o alarme.
 - `VIBRATE` — vibração das notificações.
 - `REQUEST_INSTALL_PACKAGES` — instalar atualizações do próprio APK.
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — atalho para isentar o Planner da economia de bateria.
+- `ACCESS_NETWORK_STATE` — apoiar o download de atualizações com controle de rede.
 - `INTERNET` — verificar atualizações no GitHub e sincronizar na nuvem quando configurado.
 
-> Em fabricantes com economia de bateria agressiva (Xiaomi, Samsung, Motorola), configure **Aplicativos → Planner → Bateria → Sem restrições** para máxima pontualidade.
+> Em fabricantes com economia de bateria agressiva (Xiaomi, Samsung, Motorola), configure **Aplicativos → Planner → Bateria → Sem restrições** para máxima pontualidade. O app também mostra um aviso com atalho para essas configurações quando necessário.
 
 ---
 
 ## Atualização automática do APK
 
-1. O GitHub Actions compila o APK assinado em todo push e atualiza a release `android-latest` com:
+1. O GitHub Actions compila o APK assinado e atualiza a release `android-latest` (somente `main`, tags `v*` ou execução manual) com:
    - `planner-latest.apk`
-   - `version.json`
+   - `version.json` (inclui `sha256` do APK)
    - um marcador `PLANNER_UPDATE_JSON` no corpo da release (fonte lida pelo app).
 2. O app Android, ao abrir, ao voltar para o primeiro plano e a cada 6 horas, consulta a API pública do GitHub (`repos/DECEPTIVONN/Life-Organizerr/releases/tags/android-latest`).
 3. Se o `versionCode` remoto for maior que o instalado, o app **baixa o APK automaticamente** pelo `DownloadManager`.
-4. Um aviso global e a tela **Configurações → Notificações → Atualizações do Aplicativo** mostram o progresso e o botão **Instalar**. O Android pede confirmação do sistema.
-5. Se o Android bloquear a instalação, o app mostra o botão **Abrir ajustes** para ativar "Instalar apps desconhecidos" para o Planner e depois permite concluir a instalação.
+4. Antes de liberar a instalação, o plugin nativo confere o **SHA-256** do arquivo baixado, o `applicationId`, o certificado de assinatura igual ao do app instalado e se a versão é mais nova. Em caso de divergência, a instalação é bloqueada.
+5. Um aviso global e a tela **Configurações → Notificações → Atualizações do Aplicativo** mostram o progresso e o botão **Instalar**. O Android pede confirmação do sistema.
+6. Se o Android bloquear a instalação, o app mostra o botão **Abrir ajustes** para ativar "Instalar apps desconhecidos" para o Planner e depois permite concluir a instalação.
 
-Os dados locais são mantidos na atualização (mesmo `applicationId` e mesma chave de assinatura nos builds).
+O download e o estado da atualização são salvos entre aberturas do app. É possível marcar **Baixar atualizações somente no Wi‑Fi** em Configurações → Notificações → Atualizações do Aplicativo. O app usa cache da API do GitHub e o `version.json` da release como alternativa ao marcador, além de limpar APKs antigos antes de baixar um novo.
+
+Os dados locais são mantidos na atualização (mesmo `applicationId` e mesma chave de assinatura nos builds). Use **Configurações → Sua Conta → Exportar backup** para gerar um JSON com todos os dados locais e guardar em local seguro.
 
 ---
 
@@ -91,15 +100,24 @@ cd android
 
 ### Assinatura
 
-O repositório inclui uma keystore **de código aberto** (`android/app/planner-release.keystore`, alias `planner`, senha padrão `planner-update-key`) para que qualquer build do workflow use a mesma assinatura e as atualizações incrementais funcionem sem configuração.
+A keystore de release **não fica no repositório**. Ela é injetada no CI por secrets do GitHub:
 
-Para usar outra keystore, defina os secrets/variáveis no repositório ou no ambiente:
+- `PLANNER_KEYSTORE_BASE64` — conteúdo da keystore PKCS12 codificado em base64 (obrigatório para publicar a release em `main`, tags `v*` ou execução manual).
+- `PLANNER_KEYSTORE_PASSWORD` — senha da keystore.
+- `PLANNER_KEY_ALIAS` — alias da chave (padrão `planner`).
+- `PLANNER_KEY_PASSWORD` — senha da chave.
 
-- `PLANNER_KEYSTORE_PASSWORD`
-- `PLANNER_KEY_ALIAS`
-- `PLANNER_KEY_PASSWORD`
+Para gerar o valor de `PLANNER_KEYSTORE_BASE64` a partir da keystore atual:
 
-Se trocar a keystore, usuários com o APK antigo precisam desinstalar antes de instalar o novo APK (assinaturas diferentes). Também é necessário substituir o arquivo `android/app/planner-release.keystore`.
+```bash
+base64 -w0 android/app/planner-release.keystore
+```
+
+Em pushes de outros branches, se o secret não existir, o CI gera uma keystore temporária só para o artifact daquele build (não serve para release nem para atualização incremental). Localmente, sem a keystore, `assembleRelease` usa a assinatura de debug.
+
+Para builds locais com a keystore de release, defina `PLANNER_KEYSTORE_PATH` (ou coloque o arquivo em `android/app/planner-release.keystore`, que é ignorado pelo Git) e as variáveis de senha/alias acima.
+
+Se trocar a keystore, usuários com o APK antigo precisam desinstalar antes de instalar o novo APK (assinaturas diferentes). As versões antigas do repositório ainda expõem uma keystore pública no histórico do Git; para proteção real, gere uma keystore nova em secret e aceite reinstalação única pelos usuários atuais.
 
 ---
 
@@ -110,10 +128,13 @@ Arquivo: [`.github/workflows/android.yml`](.github/workflows/android.yml)
 - Dispara em **todo push** (qualquer branch), tags `v*` e manualmente (`workflow_dispatch`).
 - Instala Node 22, Java 21, Android SDK 36 e dependências do `package-lock.json`.
 - Gera os assets web (`vite build`) e sincroniza o projeto Capacitor (`cap sync android`).
-- Calcula `versionCode = 1000 + número da execução` e `versionName = <versão do package.json>.<execução>`.
+- Calcula `versionCode` **monotônico**: usa o maior valor entre `1000 + número da execução` e o último `versionCode` publicado na release + 1, evitando regressão se o workflow ou o número de execução reiniciar. `versionName = <versão do package.json>.<execução>`.
+- Restaura a keystore dos secrets (ou gera uma temporária apenas para branches sem release).
 - Compila e assina o APK release (`assembleRelease`).
-- Publica o APK como artifact da execução.
-- Atualiza a release contínua `android-latest` com `planner-latest.apk`, `version.json` e o marcador de versão lido pelo atualizador nativo.
+- **Valida o APK no CI**: `apksigner verify` e `aapt dump badging` conferem assinatura, `applicationId`, `versionCode` e `versionName`; o workflow falha se algo divergir.
+- Gera `version.json`, corpo da release e marcador `PLANNER_UPDATE_JSON` com o `sha256` do APK, e valida o marcador contra o arquivo antes de publicar.
+- Publica o APK como artifact da execução em qualquer branch.
+- Atualiza a release contínua `android-latest` somente em `main`, tags `v*` ou execução manual.
 
 ---
 
@@ -131,7 +152,7 @@ src/                     App web/React (PWA)
   server/                Persistência e scheduler de Web Push do servidor Node
 api/                     Endpoints Express (Web Push, segurança, calendário)
 public/                  Assets PWA e service worker
-android/                 Projeto Android Capacitor (MainActivity + AppUpdaterPlugin nativo)
+android/                 Projeto Android Capacitor (MainActivity + AppUpdaterPlugin nativo com verificação de SHA-256/assinatura)
 .github/workflows/       CI que gera e publica o APK
 ```
 

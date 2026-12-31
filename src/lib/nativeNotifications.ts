@@ -1,7 +1,7 @@
 // Native Android/iOS notification scheduler backed by @capacitor/local-notifications.
 // Alarms are scheduled with the OS AlarmManager, so they fire even when the app is
 // closed, in the background, or after a device reboot.
-import { Capacitor, PluginListenerHandle } from '@capacitor/core';
+import { Capacitor, PluginListenerHandle, registerPlugin } from '@capacitor/core';
 import {
   LocalNotifications,
   LocalNotificationSchema,
@@ -14,8 +14,20 @@ import {
 } from './alarmBuilder';
 
 export const ALARM_CHANNEL_ID = 'planner-alarms';
+export const TASK_ACTION_TYPE = 'PLANNER_TASK_ACTIONS';
+export const REMINDER_ACTION_TYPE = 'PLANNER_REMINDER_ACTIONS';
 const LAST_SYNC_KEY = 'planner_native_last_sync';
+const SNOOZED_KEY = 'planner_snoozed_alarms';
+const SNOOZE_MINUTES = 10;
 const MAX_NATIVE_NOTIFICATIONS = 250;
+
+interface NativeDeviceHelperPlugin {
+  isIgnoringBatteryOptimizations(): Promise<{ granted: boolean }>;
+  openBatteryOptimizationSettings(): Promise<void>;
+  openAppNotificationSettings(): Promise<void>;
+}
+
+const NativeDeviceHelper = registerPlugin<NativeDeviceHelperPlugin>('AppUpdater');
 
 export function isNativePlatform(): boolean {
   try {
@@ -30,6 +42,32 @@ export function isNativeAndroid(): boolean {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
   } catch {
     return false;
+  }
+}
+
+let actionTypesRegistered = false;
+
+async function ensureNotificationActionTypes(): Promise<void> {
+  if (!isNativePlatform() || actionTypesRegistered) return;
+  try {
+    await LocalNotifications.registerActionTypes({
+      types: [
+        {
+          id: TASK_ACTION_TYPE,
+          actions: [
+            { id: 'complete', title: 'Concluir', foreground: false },
+            { id: 'snooze', title: 'Adiar 10 min', foreground: false }
+          ]
+        },
+        {
+          id: REMINDER_ACTION_TYPE,
+          actions: [{ id: 'snooze', title: 'Adiar 10 min', foreground: false }]
+        }
+      ]
+    });
+    actionTypesRegistered = true;
+  } catch (err) {
+    console.warn('[Planner Native] Could not register notification actions:', err);
   }
 }
 
@@ -49,20 +87,51 @@ export async function ensureAlarmChannel(): Promise<void> {
   } catch (err) {
     console.warn('[Planner Native] Could not create notification channel:', err);
   }
+  await ensureNotificationActionTypes();
 }
 
 export interface NativeNotificationStatus {
   permission: 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale' | 'unknown';
   exactAlarm: 'granted' | 'denied' | 'unknown';
+  batteryOptimizationIgnored: boolean | null;
   pendingCount: number;
   nextFireAt: number | null;
   lastSyncAt: number | null;
+}
+
+export async function isIgnoringBatteryOptimizations(): Promise<boolean> {
+  if (!isNativeAndroid()) return true;
+  try {
+    const res = await NativeDeviceHelper.isIgnoringBatteryOptimizations();
+    return !!res?.granted;
+  } catch {
+    return true;
+  }
+}
+
+export async function openBatteryOptimizationSettings(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await NativeDeviceHelper.openBatteryOptimizationSettings();
+  } catch (err) {
+    console.warn('[Planner Native] Could not open battery settings:', err);
+  }
+}
+
+export async function openAppNotificationSettings(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    await NativeDeviceHelper.openAppNotificationSettings();
+  } catch (err) {
+    console.warn('[Planner Native] Could not open notification settings:', err);
+  }
 }
 
 export async function getNativeNotificationStatus(): Promise<NativeNotificationStatus> {
   const status: NativeNotificationStatus = {
     permission: 'unknown',
     exactAlarm: 'unknown',
+    batteryOptimizationIgnored: null,
     pendingCount: 0,
     nextFireAt: null,
     lastSyncAt: null
@@ -87,8 +156,10 @@ export async function getNativeNotificationStatus(): Promise<NativeNotificationS
     } catch {
       status.exactAlarm = 'granted';
     }
+    status.batteryOptimizationIgnored = await isIgnoringBatteryOptimizations();
   } else {
     status.exactAlarm = 'granted';
+    status.batteryOptimizationIgnored = true;
   }
 
   try {
@@ -171,12 +242,16 @@ interface NativeEntryDraft {
 }
 
 function makeExtra(alarm: ClientScheduledAlarm): Record<string, any> {
-  return {
+  const extra: Record<string, any> = {
     url: alarm.url,
     alarmId: alarm.id,
     tag: alarm.tag,
     kind: alarm.kind
   };
+  if (alarm.kind === 'task' && alarm.id.startsWith('task-')) {
+    extra.taskId = alarm.id.slice('task-'.length);
+  }
+  return extra;
 }
 
 function buildOneShotDraft(
@@ -324,7 +399,14 @@ function buildDraftsForAlarm(alarm: ClientScheduledAlarm, exactGranted: boolean)
   return drafts;
 }
 
+function actionTypeForKind(kind: string | undefined): string | undefined {
+  if (kind === 'task') return TASK_ACTION_TYPE;
+  if (kind === 'reminder' || kind === 'pomodoro' || kind === 'timer') return REMINDER_ACTION_TYPE;
+  return undefined;
+}
+
 function toNativeNotification(draft: NativeEntryDraft, numericId: number): LocalNotificationSchema {
+  const actionTypeId = actionTypeForKind(draft.extra?.kind);
   return {
     id: numericId,
     title: draft.title,
@@ -334,9 +416,84 @@ function toNativeNotification(draft: NativeEntryDraft, numericId: number): Local
     autoCancel: true,
     foreground: true,
     isExactNotification: draft.exact,
+    actionTypeId,
     extra: draft.extra,
     schedule: draft.schedule
   };
+}
+
+export interface SnoozedAlarmEntry {
+  id: string;
+  fireAt: number;
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+  kind: string;
+  alarmId: string;
+  timezone: string;
+}
+
+function readSnoozedAlarms(): SnoozedAlarmEntry[] {
+  try {
+    const raw = localStorage.getItem(SNOOZED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    const valid = parsed.filter((item: any) => item && typeof item.id === 'string' && Number(item.fireAt) > now);
+    if (valid.length !== parsed.length) {
+      localStorage.setItem(SNOOZED_KEY, JSON.stringify(valid));
+    }
+    return valid.map((item: any) => ({
+      ...item,
+      fireAt: Number(item.fireAt),
+      timezone: item.timezone || getUserTimezone()
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function getSnoozedAlarms(): ClientScheduledAlarm[] {
+  return readSnoozedAlarms().map((entry) => ({
+    id: entry.id,
+    fireAt: entry.fireAt,
+    title: entry.title,
+    body: entry.body,
+    kind: (entry.kind as ClientScheduledAlarm['kind']) || 'reminder',
+    url: entry.url || '/',
+    tag: entry.tag || entry.id,
+    timezone: entry.timezone || getUserTimezone()
+  }));
+}
+
+export function snoozeNativeAlarm(
+  input: { title?: string; body?: string; url?: string; tag?: string; kind?: string; alarmId?: string },
+  minutes = SNOOZE_MINUTES
+): void {
+  if (!isNativePlatform()) return;
+  try {
+    const entries = readSnoozedAlarms();
+    const key = input.alarmId || input.tag || `alarm-${Date.now()}`;
+    const id = `snooze-${key}`;
+    const fireAt = Date.now() + Math.max(1, minutes) * 60 * 1000;
+    const next: SnoozedAlarmEntry = {
+      id,
+      fireAt,
+      title: input.title || 'Lembrete adiado',
+      body: input.body || '',
+      url: input.url || '/',
+      tag: input.tag || id,
+      kind: input.kind || 'reminder',
+      alarmId: key,
+      timezone: getUserTimezone()
+    };
+    const filtered = entries.filter((e) => e.id !== id);
+    localStorage.setItem(SNOOZED_KEY, JSON.stringify([...filtered, next]));
+  } catch (err) {
+    console.warn('[Planner Native] Could not snooze alarm:', err);
+  }
 }
 
 /**
@@ -535,9 +692,41 @@ export async function attachNativeNotificationNavigation(): Promise<void> {
 
   try {
     navigationListener = await LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
+      const anyAction = action as any;
       const extra = (action.notification?.extra || {}) as Record<string, any>;
       const url: string = extra.url || '/';
+      const actionId: string = typeof anyAction.actionId === 'string' ? anyAction.actionId : '';
+      const notification = anyAction.notification || {};
+
       try {
+        if (actionId && actionId !== 'tap') {
+          if (actionId === 'snooze') {
+            snoozeNativeAlarm({
+              title: notification.title,
+              body: notification.body,
+              url,
+              tag: extra.tag,
+              kind: extra.kind,
+              alarmId: extra.alarmId || extra.taskId || extra.tag
+            });
+            window.dispatchEvent(new Event('planner:resync-alarms'));
+          }
+          window.dispatchEvent(
+            new CustomEvent('planner:notification-action', {
+              detail: {
+                actionId,
+                url,
+                alarmId: extra.alarmId,
+                taskId: extra.taskId,
+                kind: extra.kind,
+                title: notification.title,
+                body: notification.body
+              }
+            })
+          );
+          return;
+        }
+
         window.dispatchEvent(
           new CustomEvent<NativeNavigationDetail>('planner:navigate', {
             detail: {

@@ -824,7 +824,13 @@ function Sidebar({
 
       {/* 2. MOBILE HEADER BAR (TOP UTILITIES) */}
       {activeTab !== 'classificacao' && activeTab !== 'ligas' && (
-        <div className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-900/60 flex items-center justify-between px-4 z-40 select-none">
+        <div
+          className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-900/60 flex items-center justify-between px-4 z-40 select-none"
+          style={{
+            paddingTop: 'var(--planner-safe-top, env(safe-area-inset-top, 0px))',
+            height: 'calc(3.5rem + var(--planner-safe-top, env(safe-area-inset-top, 0px)))'
+          }}
+        >
 
           {/* Left Side: User Image only */}
           <button 
@@ -1021,7 +1027,13 @@ function Sidebar({
           }`}
         >
           {/* Straight bar container matching Image 2 */}
-          <div className="w-full h-16 bg-[#0a0a0f]/95 backdrop-blur-xl border-t border-zinc-800/80 shadow-[0_-4px_24px_rgba(0,0,0,0.6)] flex items-stretch justify-around px-1 relative pointer-events-auto">
+          <div
+            className="w-full h-16 bg-[#0a0a0f]/95 backdrop-blur-xl border-t border-zinc-800/80 shadow-[0_-4px_24px_rgba(0,0,0,0.6)] flex items-stretch justify-around px-1 relative pointer-events-auto"
+            style={{
+              paddingBottom: 'var(--planner-safe-bottom, env(safe-area-inset-bottom, 0px))',
+              height: 'calc(4rem + var(--planner-safe-bottom, env(safe-area-inset-bottom, 0px)))'
+            }}
+          >
             {/* Item 1: Menu */}
             <button 
               onClick={() => setMobileMenuOpen(true)}
@@ -1205,6 +1217,7 @@ function Sidebar({
               ? 'translate-y-[120%]'
               : 'translate-y-0'
           }`}
+          style={{ height: 'calc(92px + var(--planner-safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
         >
           {/* SVG background with neon glowing stroke and dark filled area */}
           <div className="absolute inset-0 pointer-events-auto">
@@ -1230,7 +1243,10 @@ function Sidebar({
           </div>
 
           {/* Navigation buttons container */}
-          <div className="absolute inset-x-0 bottom-0 top-3 flex items-start justify-around px-2 pb-2 pointer-events-auto">
+          <div
+            className="absolute inset-x-0 bottom-0 top-3 flex items-start justify-around px-2 pb-2 pointer-events-auto"
+            style={{ paddingBottom: 'calc(0.5rem + var(--planner-safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
+          >
             {/* Item 1: Menu */}
             <button 
               onClick={() => setMobileMenuOpen(true)}

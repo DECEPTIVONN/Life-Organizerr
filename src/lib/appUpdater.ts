@@ -10,12 +10,16 @@ export const UPDATE_REPO_NAME = 'Life-Organizerr';
 export const UPDATE_RELEASE_TAG = 'android-latest';
 const RELEASE_API_URL = `https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases/tags/${UPDATE_RELEASE_TAG}`;
 const UPDATE_JSON_MARKER = /<!--\s*PLANNER_UPDATE_JSON\s*([\s\S]*?)-->/;
+const PERSIST_KEY = 'planner_update_state';
+const RELEASE_CACHE_KEY = 'planner_update_release_cache';
+const RELEASE_ETAG_KEY = 'planner_update_release_etag';
+const WIFI_ONLY_KEY = 'planner_update_wifi_only';
 
 interface AppUpdaterPlugin {
   getAppInfo(): Promise<{ versionCode: number; versionName: string; packageName: string }>;
   canInstallPackages(): Promise<{ granted: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
-  downloadApk(options: { url: string; fileName?: string }): Promise<{ downloadId: number; fileName: string }>;
+  downloadApk(options: { url: string; fileName?: string; wifiOnly?: boolean }): Promise<{ downloadId: number; fileName: string }>;
   getDownloadStatus(options: { downloadId?: number }): Promise<{
     downloadId: number;
     status: string;
@@ -25,7 +29,16 @@ interface AppUpdaterPlugin {
     path?: string;
     reason?: number;
   }>;
-  installApk(options: { downloadId?: number }): Promise<{ status: string }>;
+  verifyApk(options: { downloadId?: number; sha256: string }): Promise<{
+    valid: boolean;
+    sha256?: string;
+    hashMatches?: boolean;
+    signerMatches?: boolean;
+    packageMatches?: boolean;
+    versionCode?: number;
+    reason?: string;
+  }>;
+  installApk(options: { downloadId?: number; sha256: string }): Promise<{ status: string }>;
 }
 
 const NativeAppUpdater = registerPlugin<AppUpdaterPlugin>('AppUpdater');
@@ -47,6 +60,7 @@ export interface AppUpdateState {
   latestVersionCode?: number;
   latestVersionName?: string;
   apkUrl?: string;
+  sha256?: string;
   notes?: string;
   progress: number;
   downloadedBytes: number;
@@ -55,15 +69,63 @@ export interface AppUpdateState {
   error?: string;
   lastCheckedAt?: number;
   lastMessage?: string;
+  wifiOnly?: boolean;
 }
 
 interface ReleaseUpdateInfo {
   versionCode: number;
   versionName: string;
   apkUrl: string;
+  sha256: string;
   notes?: string;
   commit?: string;
   builtAt?: string;
+}
+
+function readWifiOnlySetting(): boolean {
+  try {
+    return localStorage.getItem(WIFI_ONLY_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function loadPersistedState(): Partial<AppUpdateState> {
+  try {
+    const raw = localStorage.getItem(PERSIST_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const restored: Partial<AppUpdateState> = {};
+    const phases: AppUpdatePhase[] = [
+      'idle', 'checking', 'up-to-date', 'available', 'downloading', 'ready', 'permission-required', 'error'
+    ];
+    if (phases.includes(parsed.phase)) restored.phase = parsed.phase;
+    if (Number.isFinite(Number(parsed.currentVersionCode))) restored.currentVersionCode = Number(parsed.currentVersionCode);
+    if (typeof parsed.currentVersionName === 'string') restored.currentVersionName = parsed.currentVersionName;
+    if (Number.isFinite(Number(parsed.latestVersionCode))) restored.latestVersionCode = Number(parsed.latestVersionCode);
+    if (typeof parsed.latestVersionName === 'string') restored.latestVersionName = parsed.latestVersionName;
+    if (typeof parsed.apkUrl === 'string') restored.apkUrl = parsed.apkUrl;
+    if (typeof parsed.sha256 === 'string') restored.sha256 = parsed.sha256;
+    if (typeof parsed.notes === 'string') restored.notes = parsed.notes;
+    if (Number.isFinite(Number(parsed.progress))) restored.progress = Number(parsed.progress);
+    if (Number.isFinite(Number(parsed.downloadedBytes))) restored.downloadedBytes = Number(parsed.downloadedBytes);
+    if (Number.isFinite(Number(parsed.totalBytes))) restored.totalBytes = Number(parsed.totalBytes);
+    if (Number.isFinite(Number(parsed.downloadId))) restored.downloadId = Number(parsed.downloadId);
+    if (typeof parsed.error === 'string') restored.error = parsed.error;
+    if (Number.isFinite(Number(parsed.lastCheckedAt))) restored.lastCheckedAt = Number(parsed.lastCheckedAt);
+    if (typeof parsed.lastMessage === 'string') restored.lastMessage = parsed.lastMessage;
+    // A download state without a downloadId or checksum cannot be resumed.
+    if (restored.phase === 'downloading' && (!restored.downloadId || !restored.sha256)) {
+      restored.phase = 'idle';
+    }
+    if ((restored.phase === 'ready' || restored.phase === 'permission-required') && (!restored.downloadId || !restored.sha256)) {
+      restored.phase = 'idle';
+    }
+    return restored;
+  } catch {
+    return {};
+  }
 }
 
 let state: AppUpdateState = {
@@ -72,19 +134,39 @@ let state: AppUpdateState = {
   currentVersionName: '',
   progress: 0,
   downloadedBytes: 0,
-  totalBytes: -1
+  totalBytes: -1,
+  wifiOnly: readWifiOnlySetting(),
+  ...loadPersistedState()
 };
 
 type Listener = (state: AppUpdateState) => void;
 const listeners = new Set<Listener>();
 
+function persistState() {
+  try {
+    localStorage.setItem(PERSIST_KEY, JSON.stringify(state));
+  } catch {}
+}
+
 function setState(patch: Partial<AppUpdateState>) {
   state = { ...state, ...patch };
+  persistState();
   listeners.forEach((l) => {
     try {
       l(state);
     } catch {}
   });
+}
+
+export function isUpdateWifiOnly(): boolean {
+  return state.wifiOnly === true;
+}
+
+export function setUpdateWifiOnly(enabled: boolean): void {
+  try {
+    localStorage.setItem(WIFI_ONLY_KEY, String(!!enabled));
+  } catch {}
+  setState({ wifiOnly: !!enabled });
 }
 
 export function getAppUpdateState(): AppUpdateState {
@@ -129,19 +211,24 @@ function parseReleaseInfo(release: any): ReleaseUpdateInfo | null {
     try {
       const parsed = JSON.parse(match[1].trim());
       const versionCode = Number(parsed.versionCode);
+      const sha256 = typeof parsed.sha256 === 'string' ? parsed.sha256.trim().toLowerCase() : '';
       if (parsed && Number.isFinite(versionCode) && versionCode > 0) {
         const assets: any[] = Array.isArray(release.assets) ? release.assets : [];
         const apkAsset = assets.find((a) => a && typeof a.name === 'string' && a.name.endsWith('.apk'));
         const apkUrl = parsed.apkUrl || apkAsset?.browser_download_url;
-        if (apkUrl) {
+        if (apkUrl && /^[a-f0-9]{64}$/.test(sha256)) {
           return {
             versionCode,
             versionName: String(parsed.versionName || release.name || ''),
             apkUrl: String(apkUrl),
+            sha256,
             notes: parsed.notes || release.name || '',
             commit: parsed.commit,
             builtAt: parsed.builtAt
           };
+        }
+        if (apkUrl && !sha256) {
+          console.warn('[Planner Updater] Release sem SHA-256; atualização ignorada por segurança.');
         }
       }
     } catch (err) {
@@ -149,50 +236,117 @@ function parseReleaseInfo(release: any): ReleaseUpdateInfo | null {
     }
   }
 
-  // Fallback: use the APK asset and extract build number from release name/tag
-  const assets: any[] = Array.isArray(release.assets) ? release.assets : [];
-  const apkAsset = assets.find((a) => a && typeof a.name === 'string' && a.name === 'planner-latest.apk');
-  if (apkAsset?.browser_download_url) {
-    const tagName: string = release.name || release.tag_name || '';
-    const numMatch = tagName.match(/build\s*(\d+)/i) || String(release.tag_name || '').match(/(\d+)/);
-    if (numMatch) {
-      return {
-        versionCode: Number(numMatch[1]),
-        versionName: tagName,
-        apkUrl: apkAsset.browser_download_url,
-        notes: tagName
-      };
-    }
-  }
+  // Fallback without checksum is rejected: the APK must be verified before install.
   return null;
 }
 
-async function fetchLatestRelease(): Promise<{ info: ReleaseUpdateInfo | null; notPublished?: boolean }> {
-  let res: Response;
+function buildInfoFromVersionJson(meta: any): ReleaseUpdateInfo | null {
+  if (!meta || typeof meta !== 'object') return null;
+  const versionCode = Number(meta.versionCode);
+  const sha256 = typeof meta.sha256 === 'string' ? meta.sha256.trim().toLowerCase() : '';
+  const apkUrl = typeof meta.apkUrl === 'string' ? meta.apkUrl : '';
+  if (!Number.isFinite(versionCode) || versionCode <= 0 || !apkUrl || !/^[a-f0-9]{64}$/.test(sha256)) {
+    return null;
+  }
+  return {
+    versionCode,
+    versionName: String(meta.versionName || ''),
+    apkUrl,
+    sha256,
+    notes: meta.notes || '',
+    commit: meta.commit,
+    builtAt: meta.builtAt
+  };
+}
+
+async function infoFromReleaseAssets(release: any): Promise<ReleaseUpdateInfo | null> {
+  const assets: any[] = Array.isArray(release?.assets) ? release.assets : [];
+  const versionAsset = assets.find((a) => a && a.name === 'version.json' && typeof a.browser_download_url === 'string');
+  if (!versionAsset) return null;
+  try {
+    const res = await fetch(`${versionAsset.browser_download_url}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    return buildInfoFromVersionJson(await res.json());
+  } catch {
+    return null;
+  }
+}
+
+function readCachedRelease(): any | null {
+  try {
+    const raw = localStorage.getItem(RELEASE_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedRelease(release: any, etag: string | null) {
+  try {
+    if (release) localStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify(release));
+    if (etag) localStorage.setItem(RELEASE_ETAG_KEY, etag);
+  } catch {}
+}
+
+async function readEtag(): Promise<string | null> {
+  try {
+    return localStorage.getItem(RELEASE_ETAG_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLatestRelease(): Promise<{ info: ReleaseUpdateInfo | null; notPublished?: boolean; fromCache?: boolean }> {
+  const cachedRelease = readCachedRelease();
+  const etag = await readEtag();
+  const headers: Record<string, string> = { Accept: 'application/vnd.github+json' };
+  if (etag) headers['If-None-Match'] = etag;
+
+  let res: Response | null = null;
   try {
     res = await fetch(RELEASE_API_URL, {
       method: 'GET',
       cache: 'no-store',
-      headers: {
-        Accept: 'application/vnd.github+json'
-      }
+      headers
     });
-  } catch (err: any) {
+  } catch {
+    // Offline: use the cached release if available.
+    if (cachedRelease) {
+      const cachedInfo = parseReleaseInfo(cachedRelease) || await infoFromReleaseAssets(cachedRelease);
+      if (cachedInfo) return { info: cachedInfo, fromCache: true };
+    }
     throw new Error('Não foi possível conectar ao GitHub. Verifique sua internet.');
+  }
+
+  if (res.status === 304) {
+    const cachedInfo = cachedRelease
+      ? parseReleaseInfo(cachedRelease) || await infoFromReleaseAssets(cachedRelease)
+      : null;
+    if (cachedInfo) return { info: cachedInfo, fromCache: true };
+    throw new Error('Resposta em cache inválida. Tente novamente.');
   }
 
   if (res.status === 404) {
     return { info: null, notPublished: true };
   }
   if (!res.ok) {
-    if (res.status === 403) {
+    if (res.status === 403 || res.status === 429) {
+      if (cachedRelease) {
+        const cachedInfo = parseReleaseInfo(cachedRelease) || await infoFromReleaseAssets(cachedRelease);
+        if (cachedInfo) return { info: cachedInfo, fromCache: true };
+      }
       throw new Error('Limite de consultas ao GitHub atingido. Tente novamente mais tarde.');
     }
     throw new Error(`GitHub respondeu HTTP ${res.status}.`);
   }
 
   const release = await res.json();
-  return { info: parseReleaseInfo(release) };
+  writeCachedRelease(release, res.headers.get('ETag'));
+  const info = parseReleaseInfo(release) || await infoFromReleaseAssets(release);
+  if (!info) {
+    throw new Error('A atualização publicada não tem checksum SHA-256 válido.');
+  }
+  return { info };
 }
 
 let pollTimer: number | null = null;
@@ -204,6 +358,69 @@ function stopPolling() {
   }
 }
 
+function startPolling(downloadId: number, sha256: string) {
+  stopPolling();
+  const startedAt = Date.now();
+  const poll = async () => {
+    if (state.phase !== 'downloading' || state.downloadId !== downloadId) return;
+
+    // Waiting for Wi-Fi or a slow connection can take long; keep polling for 24h.
+    if (Date.now() - startedAt > 24 * 60 * 60 * 1000) {
+      setState({
+        phase: 'error',
+        error: 'O download da atualização demorou demais. Toque em Tentar novamente.'
+      });
+      return;
+    }
+
+    try {
+      const status = await NativeAppUpdater.getDownloadStatus({ downloadId });
+      const progress = Math.max(0, Math.min(100, Number(status.progress) || 0));
+      setState({
+        progress,
+        downloadedBytes: status.bytesDownloaded || 0,
+        totalBytes: status.bytesTotal ?? -1
+      });
+
+      if (status.status === 'successful') {
+        // Verify SHA-256 and signer certificate before offering the install.
+        const verification = await NativeAppUpdater.verifyApk({ downloadId, sha256 });
+        if (!verification.valid) {
+          setState({
+            phase: 'error',
+            error: verification.reason || 'A atualização baixada não passou na verificação de integridade e assinatura.'
+          });
+          return;
+        }
+        setState({
+          phase: 'ready',
+          progress: 100,
+          lastMessage: 'Atualização baixada e verificada. Toque em Instalar para atualizar.'
+        });
+        return;
+      }
+      if (status.status === 'failed') {
+        setState({
+          phase: 'error',
+          error: 'Falha no download da atualização. Verifique a conexão e tente novamente.'
+        });
+        return;
+      }
+      // The download can continue in background (including waiting for Wi-Fi).
+    } catch (err: any) {
+      setState({
+        phase: 'error',
+        error: err?.message || 'Falha ao consultar o download da atualização.'
+      });
+      return;
+    }
+
+    pollTimer = window.setTimeout(poll, 1200);
+  };
+
+  pollTimer = window.setTimeout(poll, 600);
+}
+
 async function startDownload(info: ReleaseUpdateInfo) {
   if (!isNativeAndroid()) return;
   stopPolling();
@@ -213,75 +430,71 @@ async function startDownload(info: ReleaseUpdateInfo) {
     latestVersionCode: info.versionCode,
     latestVersionName: info.versionName,
     apkUrl: info.apkUrl,
+    sha256: info.sha256,
     notes: info.notes,
     progress: 0,
     downloadedBytes: 0,
     totalBytes: -1,
+    downloadId: undefined,
     error: undefined,
     lastMessage: 'Baixando atualização...'
   });
 
   try {
     const fileName = `planner-update-${info.versionCode}.apk`;
-    const result = await NativeAppUpdater.downloadApk({ url: info.apkUrl, fileName });
+    const result = await NativeAppUpdater.downloadApk({
+      url: info.apkUrl,
+      fileName,
+      wifiOnly: isUpdateWifiOnly()
+    });
     const downloadId = result.downloadId;
-    setState({ downloadId });
-
-    const startedAt = Date.now();
-    const poll = async () => {
-      if (state.phase !== 'downloading' || state.downloadId !== downloadId) return;
-
-      // Timeout after 15 minutes to avoid polling forever
-      if (Date.now() - startedAt > 15 * 60 * 1000) {
-        setState({
-          phase: 'error',
-          error: 'O download da atualização demorou demais. Tente novamente.'
-        });
-        return;
-      }
-
-      try {
-        const status = await NativeAppUpdater.getDownloadStatus({ downloadId });
-        const progress = Math.max(0, Math.min(100, Number(status.progress) || 0));
-        setState({
-          progress,
-          downloadedBytes: status.bytesDownloaded || 0,
-          totalBytes: status.bytesTotal ?? -1
-        });
-
-        if (status.status === 'successful') {
-          setState({
-            phase: 'ready',
-            progress: 100,
-            lastMessage: 'Atualização baixada. Toque em Instalar para atualizar.'
-          });
-          return;
-        }
-        if (status.status === 'failed') {
-          setState({
-            phase: 'error',
-            error: 'Falha no download da atualização. Verifique a conexão e tente novamente.'
-          });
-          return;
-        }
-      } catch (err: any) {
-        setState({
-          phase: 'error',
-          error: err?.message || 'Falha ao consultar o download da atualização.'
-        });
-        return;
-      }
-
-      pollTimer = window.setTimeout(poll, 800);
-    };
-
-    // Start polling shortly after enqueue
-    pollTimer = window.setTimeout(poll, 600);
+    setState({
+      downloadId,
+      lastMessage: isUpdateWifiOnly()
+        ? 'Aguardando Wi-Fi / baixando atualização...'
+        : 'Baixando atualização...'
+    });
+    startPolling(downloadId, info.sha256);
   } catch (err: any) {
     setState({
       phase: 'error',
       error: err?.message || 'Não foi possível iniciar o download da atualização.'
     });
+  }
+}
+
+function resumePersistedDownload() {
+  const { downloadId, sha256 } = state;
+  if (!downloadId || !sha256) return;
+  if (state.phase === 'downloading') {
+    NativeAppUpdater.getDownloadStatus({ downloadId })
+      .then((status) => {
+        if (status.status === 'successful') {
+          return NativeAppUpdater.verifyApk({ downloadId, sha256 }).then((verification) => {
+            if (verification.valid) {
+              setState({
+                phase: 'ready',
+                progress: 100,
+                lastMessage: 'Atualização baixada e verificada. Toque em Instalar para atualizar.'
+              });
+            } else {
+              setState({
+                phase: 'error',
+                error: verification.reason || 'A atualização baixada não passou na verificação de integridade e assinatura.'
+              });
+            }
+          });
+        }
+        if (status.status === 'failed') {
+          setState({
+            phase: 'error',
+            error: 'O download anterior falhou. Toque em Tentar novamente.'
+          });
+          return;
+        }
+        startPolling(downloadId, sha256);
+      })
+      .catch(() => startPolling(downloadId, sha256));
   }
 }
 
@@ -357,6 +570,7 @@ export async function checkForUpdate(options?: {
         latestVersionCode: info.versionCode,
         latestVersionName: info.versionName,
         apkUrl: info.apkUrl,
+        sha256: info.sha256,
         notes: info.notes,
         lastMessage: `Nova versão disponível: ${info.versionName}`
       });
@@ -394,8 +608,8 @@ export async function checkForUpdate(options?: {
 
 export async function downloadUpdateManually(): Promise<void> {
   if (!isNativeAndroid()) return;
-  const { latestVersionCode, latestVersionName, apkUrl, notes } = state;
-  if (!apkUrl || !latestVersionCode) {
+  const { latestVersionCode, latestVersionName, apkUrl, sha256, notes } = state;
+  if (!apkUrl || !latestVersionCode || !sha256) {
     await checkForUpdate({ manual: true, autoDownload: true });
     return;
   }
@@ -403,6 +617,7 @@ export async function downloadUpdateManually(): Promise<void> {
     versionCode: latestVersionCode,
     versionName: latestVersionName || '',
     apkUrl,
+    sha256,
     notes
   });
 }
@@ -422,6 +637,13 @@ export async function installDownloadedUpdate(): Promise<AppUpdateState> {
     setState({ error: 'Nenhum download concluído para instalar.' });
     return state;
   }
+  if (!state.sha256) {
+    setState({
+      phase: 'error',
+      error: 'Atualização sem checksum SHA-256. Verifique novamente para baixar uma versão válida.'
+    });
+    return state;
+  }
 
   try {
     const permission = await NativeAppUpdater.canInstallPackages();
@@ -434,7 +656,7 @@ export async function installDownloadedUpdate(): Promise<AppUpdateState> {
       return state;
     }
 
-    const result = await NativeAppUpdater.installApk({ downloadId: state.downloadId });
+    const result = await NativeAppUpdater.installApk({ downloadId: state.downloadId, sha256: state.sha256 });
     if (result.status === 'permission_required') {
       setState({
         phase: 'permission-required',
@@ -479,11 +701,17 @@ export function initAutoUpdater(): void {
     CapacitorApp.addListener('appStateChange', ({ isActive }) => {
       if (!isActive) return;
       recheckInstallPermission().catch(() => {});
+      if (state.phase === 'downloading') {
+        resumePersistedDownload();
+      }
       checkForUpdate({ silent: true, autoDownload: true }).catch(() => {});
     });
   } catch (err) {
     console.warn('[Planner Updater] appStateChange listener failed:', err);
   }
+
+  // Resume an interrupted download/ready state saved from a previous session.
+  resumePersistedDownload();
 
   // Initial check shortly after the app opens
   window.setTimeout(() => {

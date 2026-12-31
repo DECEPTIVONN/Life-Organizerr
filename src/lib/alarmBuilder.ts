@@ -253,8 +253,25 @@ export function buildAllAlarms(
           timezone: tz
         });
 
-        // Pomodoro Phase End Alarm
-        if (isPomo && r.pomodoroPhaseEndTimestamp && r.pomodoroPhaseEndTimestamp > Date.now()) {
+        // Pomodoro phase alarms: schedule the whole focus/break plan so cycles continue while closed.
+        if (isPomo && Array.isArray(r.pomodoroPhasePlan) && r.pomodoroPhasePlan.length > 0) {
+          r.pomodoroPhasePlan.forEach((phase: any, index: number) => {
+            if (!phase || !phase.end || phase.end <= Date.now()) return;
+            const endsFocus = phase.phase === 'focus';
+            alarms.push({
+              id: `${r.id}-phase-${index}`,
+              fireAt: Number(phase.end),
+              title: endsFocus ? `☕ Hora da Pausa! • ${r.title}` : `⚡ Fim da Pausa! Volte ao Foco • ${r.title}`,
+              body: endsFocus
+                ? `Você completou seu bloco de trabalho. Descanse por ${r.pomodoroBreakMinutes || 5} minutos.`
+                : `Descanso finalizado. Vamos para o próximo ciclo${r.pomodoroTotalCycles ? ` (de ${r.pomodoroTotalCycles})` : ''}!`,
+              kind: 'pomodoro',
+              url: '/#lembretes?tab=pomodoro',
+              tag: 'pomodoro-phase',
+              timezone: tz
+            });
+          });
+        } else if (isPomo && r.pomodoroPhaseEndTimestamp && r.pomodoroPhaseEndTimestamp > Date.now()) {
           const isFocus = r.pomodoroCurrentPhase === 'focus';
           alarms.push({
             id: `${r.id}-phase`,

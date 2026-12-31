@@ -2,6 +2,29 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
+## [Não lançado] — 2026-12-31
+
+### Experiência Android e robustez
+
+- **Ações rápidas nas notificações**: notificações de tarefas têm os botões "Concluir" e "Adiar 10 min"; lembretes, timers e Pomodoro têm "Adiar 10 min". O adiamento cria um novo alarme em 10 min e o "Concluir" marca a tarefa ou o lembrete como concluído.
+- **Assistente de permissões e bateria**: ao retomar o app no Android, permissões, alarmes exatos e otimização de bateria são verificados de novo; os alarmes são reagendados automaticamente. A tela de notificações e um aviso global oferecem atalhos para as configurações do sistema.
+- **Pomodoro em segundo plano**: ao iniciar uma sessão, todo o cronograma de foco/pausa é calculado e agendado no Android (`pomodoroPhasePlan`), permitindo que os ciclos continuem com o app fechado. Pausa/retomada desloca o cronograma.
+- **Atualização com controle de rede e retomada**: opção "Baixar atualizações somente no Wi‑Fi", estado da atualização persistido entre aberturas, retomada do download interrompido, notificação persistente do `DownloadManager` e limpeza de APKs antigos.
+- **Robustez do atualizador**: cache da API do GitHub com `ETag`, uso do cache quando offline ou com limite atingido, fallback pelo asset `version.json` quando o marcador falha e bloqueio de versões não mais novas.
+- **Backup local no Android**: exportar backup abre o menu de compartilhar/salvar do sistema (Drive, Downloads, arquivos); restauração por JSON continua disponível e registra data de última exportação/restauração.
+- **Qualidade nativa**: botão voltar do Android fecha o menu lateral, volta ao dashboard e depois minimiza o app; safe areas/notch aplicadas no topo, menu lateral e navegação inferior; tema do splash/status bar escuro; nome consistente como "Planner" no app, título, manifesto e notificações.
+
+## [Não lançado anterior] — 2026-12-31
+
+### Segurança e robustez do release Android
+
+- **Publicação restrita da release**: apenas pushes na `main`, tags `v*` ou `workflow_dispatch` atualizam a release `android-latest`. Outros branches continuam gerando o artifact do workflow, mas não chegam aos usuários.
+- **Validação do APK no CI**: `apksigner verify` e `aapt dump badging` conferem assinatura, `applicationId`, `versionCode` e `versionName`; o workflow também valida o marcador `PLANNER_UPDATE_JSON`, o `version.json` e o `sha256` do APK antes de publicar.
+- **Verificação de integridade na atualização**: `version.json` e o marcador agora incluem `sha256`; o plugin nativo `verifyApk` compara o SHA-256 do APK baixado, o `applicationId`, o certificado de assinatura com o do app instalado e bloqueia versões não mais novas antes de instalar. Release sem checksum é ignorada.
+- **Keystore fora do repositório**: `android/app/planner-release.keystore` foi removida do Git e é injetada por `PLANNER_KEYSTORE_BASE64` + secrets de senha/alias. Branches sem secret geram keystore temporária só para o artifact; builds locais sem keystore usam assinatura de debug.
+- **`versionCode` monotônico**: o workflow usa `max(1000 + run_number, último versionCode publicado + 1)`, evitando regressão se o número de execução reiniciar.
+- **`timeout-minutes: 30`** no job de build.
+
 ## [1.1.0] — 2026-12-31
 
 ### Android / APK

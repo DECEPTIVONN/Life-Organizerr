@@ -2,6 +2,8 @@ apply plugin: 'com.android.application'
 
 def releaseVersionCode = project.hasProperty('versionCode') ? project.property('versionCode').toInteger() : 2
 def releaseVersionName = project.hasProperty('versionName') ? project.property('versionName').toString() : '1.0.2'
+def releaseKeystoreFile = System.getenv('PLANNER_KEYSTORE_PATH') ? file(System.getenv('PLANNER_KEYSTORE_PATH')) : rootProject.file('app/planner-release.keystore')
+def hasReleaseKeystore = releaseKeystoreFile.exists()
 
 android {
     namespace = "com.plannerextraordinario.app"
@@ -21,17 +23,21 @@ android {
     }
     signingConfigs {
         release {
-            storeFile rootProject.file("app/planner-release.keystore")
-            storeType "PKCS12"
-            storePassword System.getenv("PLANNER_KEYSTORE_PASSWORD") ?: "planner-update-key"
-            keyAlias System.getenv("PLANNER_KEY_ALIAS") ?: "planner"
-            keyPassword System.getenv("PLANNER_KEY_PASSWORD") ?: "planner-update-key"
+            if (hasReleaseKeystore) {
+                storeFile releaseKeystoreFile
+                storeType "PKCS12"
+                storePassword System.getenv("PLANNER_KEYSTORE_PASSWORD") ?: "planner-update-key"
+                keyAlias System.getenv("PLANNER_KEY_ALIAS") ?: "planner"
+                keyPassword System.getenv("PLANNER_KEY_PASSWORD") ?: "planner-update-key"
+            }
         }
     }
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.release
+            // Without a keystore (forks/PR builds), fall back to the debug signature.
+            // Official releases inject PLANNER_KEYSTORE_BASE64 in CI (or set PLANNER_KEYSTORE_PATH).
+            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }

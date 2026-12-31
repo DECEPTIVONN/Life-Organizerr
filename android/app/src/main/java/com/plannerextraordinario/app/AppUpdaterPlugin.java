@@ -5,9 +5,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 
 import androidx.core.content.FileProvider;
@@ -20,6 +24,12 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Native helper for in-app updates distributed through GitHub Releases.
@@ -56,6 +66,131 @@ public class AppUpdaterPlugin extends Plugin {
             return getContext().getPackageManager().canRequestPackageInstalls();
         }
         return true;
+    }
+
+    private static String toHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(String.format("%02x", b & 0xff));
+        }
+        return sb.toString();
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (FileInputStream in = new FileInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        return toHex(digest.digest());
+    }
+
+    private static Set<String> signerDigests(PackageInfo info) {
+        Set<String> digests = new HashSet<>();
+        Signature[] signatures = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            SigningInfo signingInfo = info.signingInfo;
+            if (signingInfo != null) {
+                signatures = signingInfo.hasMultipleSigners()
+                    ? signingInfo.getApkContentsSigners()
+                    : signingInfo.getSigningCertificateHistory();
+            }
+        } else {
+            signatures = info.signatures;
+        }
+        if (signatures != null) {
+            for (Signature signature : signatures) {
+                if (signature == null) continue;
+                try {
+                    digests.add(toHex(MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())));
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return digests;
+    }
+
+    /**
+     * Verifies the downloaded APK before any install attempt: SHA-256 against the
+     * published metadata, package name, signer certificate and version upgrade.
+     */
+    private boolean verifyUpdateFile(File apkFile, String expectedSha256, JSObject result) {
+        try {
+            if (apkFile == null || !apkFile.exists() || apkFile.length() == 0) {
+                result.put("valid", false);
+                result.put("reason", "O arquivo da atualização não existe.");
+                return false;
+            }
+
+            String actualSha = sha256(apkFile);
+            result.put("sha256", actualSha);
+            boolean hashMatches = expectedSha256 != null
+                && !expectedSha256.trim().isEmpty()
+                && actualSha.equalsIgnoreCase(expectedSha256.trim());
+            result.put("hashMatches", hashMatches);
+
+            Context context = getContext();
+            PackageManager pm = context.getPackageManager();
+            int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+            PackageInfo archive = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+            if (archive == null) {
+                result.put("valid", false);
+                result.put("reason", "O APK baixado não é um pacote válido.");
+                return false;
+            }
+            PackageInfo current = pm.getPackageInfo(context.getPackageName(), flags);
+
+            boolean packageMatches = context.getPackageName().equals(archive.packageName);
+            result.put("packageMatches", packageMatches);
+
+            long archiveVersion = PackageInfoCompat.getLongVersionCode(archive);
+            long currentVersion = PackageInfoCompat.getLongVersionCode(current);
+            boolean versionOk = archiveVersion > currentVersion;
+            result.put("versionCode", archiveVersion);
+
+            Set<String> archiveSigners = signerDigests(archive);
+            Set<String> currentSigners = signerDigests(current);
+            boolean signerMatches = !archiveSigners.isEmpty() && archiveSigners.equals(currentSigners);
+            result.put("signerMatches", signerMatches);
+
+            String reason = null;
+            if (!hashMatches) reason = "O SHA-256 do APK baixado não confere com o publicado.";
+            else if (!packageMatches) reason = "O pacote do APK não corresponde ao aplicativo instalado.";
+            else if (!signerMatches) reason = "A assinatura do APK não corresponde à assinatura do aplicativo instalado.";
+            else if (!versionOk) reason = "O APK baixado não é mais recente que a versão instalada.";
+
+            boolean valid = reason == null;
+            result.put("valid", valid);
+            if (!valid) result.put("reason", reason);
+            return valid;
+        } catch (Exception e) {
+            result.put("valid", false);
+            result.put("reason", "Falha ao verificar o APK: " + e.getMessage());
+            return false;
+        }
+    }
+
+    @PluginMethod
+    public void verifyApk(PluginCall call) {
+        Long downloadId = call.getLong("downloadId");
+        if (downloadId == null) {
+            downloadId = prefs().getLong(LAST_DOWNLOAD_KEY, -1L);
+        }
+        JSObject result = new JSObject();
+        result.put("downloadId", downloadId);
+
+        File apkFile = null;
+        if (downloadId != null && downloadId >= 0) {
+            String path = prefs().getString("path_" + downloadId, null);
+            if (path != null) apkFile = new File(path);
+        }
+        verifyUpdateFile(apkFile, call.getString("sha256"), result);
+        call.resolve(result);
     }
 
     @PluginMethod
@@ -103,6 +238,137 @@ public class AppUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void isIgnoringBatteryOptimizations(PluginCall call) {
+        JSObject result = new JSObject();
+        boolean ignoring = true;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+                ignoring = pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+            } catch (Exception e) {
+                ignoring = false;
+            }
+        }
+        result.put("granted", ignoring);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void openBatteryOptimizationSettings(PluginCall call) {
+        final Context context = getContext();
+        getBridge().executeOnMainThread(() -> {
+            try {
+                Intent intent;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    intent = new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + context.getPackageName())
+                    );
+                } else {
+                    intent = new Intent(Settings.ACTION_SETTINGS);
+                }
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+                call.resolve();
+            } catch (Exception e) {
+                try {
+                    Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    context.startActivity(fallback);
+                    call.resolve();
+                } catch (Exception e2) {
+                    call.reject("Não foi possível abrir as configurações de bateria.", e2);
+                }
+            }
+        });
+    }
+
+    @PluginMethod
+    public void openAppNotificationSettings(PluginCall call) {
+        final Context context = getContext();
+        getBridge().executeOnMainThread(() -> {
+            try {
+                Intent intent;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                    intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+                } else {
+                    intent = new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + context.getPackageName())
+                    );
+                }
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Não foi possível abrir as configurações de notificações.", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void shareBackup(PluginCall call) {
+        String fileName = call.getString("fileName", "planner_backup.json");
+        String content = call.getString("content");
+        if (content == null || content.isEmpty()) {
+            call.reject("Conteúdo do backup não informado.");
+            return;
+        }
+        if (fileName == null || fileName.trim().isEmpty()) {
+            fileName = "planner_backup.json";
+        }
+        fileName = fileName.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!fileName.endsWith(".json")) {
+            fileName = fileName + ".json";
+        }
+
+        try {
+            Context context = getContext();
+            File baseDir = context.getExternalFilesDir(null);
+            if (baseDir == null) baseDir = context.getFilesDir();
+            File backupsDir = new File(baseDir, "backups");
+            if (!backupsDir.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                backupsDir.mkdirs();
+            }
+            final File backupFile = new File(backupsDir, fileName);
+            try (FileOutputStream out = new FileOutputStream(backupFile)) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+
+            final String finalName = fileName;
+            getBridge().executeOnMainThread(() -> {
+                try {
+                    Uri uri = FileProvider.getUriForFile(
+                        context,
+                        context.getPackageName() + ".fileprovider",
+                        backupFile
+                    );
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("application/json");
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.putExtra(Intent.EXTRA_SUBJECT, "Backup do Planner");
+                    send.putExtra(Intent.EXTRA_TITLE, finalName);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Intent chooser = Intent.createChooser(send, "Salvar ou compartilhar backup");
+                    chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    context.startActivity(chooser);
+                    JSObject result = new JSObject();
+                    result.put("fileName", finalName);
+                    result.put("path", backupFile.getAbsolutePath());
+                    call.resolve(result);
+                } catch (Exception e) {
+                    call.reject("Não foi possível compartilhar o backup: " + e.getMessage(), e);
+                }
+            });
+        } catch (Exception e) {
+            call.reject("Não foi possível gerar o arquivo de backup: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
     public void downloadApk(PluginCall call) {
         String url = call.getString("url");
         if (url == null || url.trim().isEmpty()) {
@@ -121,12 +387,24 @@ public class AppUpdaterPlugin extends Plugin {
 
         try {
             Context context = getContext();
-            File target = new File(updatesDir(), fileName);
+            File dir = updatesDir();
+            File target = new File(dir, fileName);
+            // Remove old update APKs so storage does not grow with every version.
+            File[] existing = dir.listFiles();
+            if (existing != null) {
+                for (File f : existing) {
+                    if (f != null && f.isFile() && f.getName().endsWith(".apk") && !f.equals(target)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+            }
             if (target.exists()) {
                 //noinspection ResultOfMethodCallIgnored
                 target.delete();
             }
 
+            boolean wifiOnly = Boolean.TRUE.equals(call.getBoolean("wifiOnly", false));
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url.trim()));
             request.setTitle("Atualização do Planner");
             request.setDescription("Baixando a nova versão do aplicativo...");
@@ -139,7 +417,7 @@ public class AppUpdaterPlugin extends Plugin {
             } else {
                 request.setDestinationUri(Uri.fromFile(target));
             }
-            request.setAllowedOverMetered(true);
+            request.setAllowedOverMetered(!wifiOnly);
             request.setAllowedOverRoaming(false);
             request.addRequestHeader("User-Agent", "PlannerUpdater/1.0");
 
@@ -282,6 +560,15 @@ public class AppUpdaterPlugin extends Plugin {
         final File apkFile = new File(path);
         if (!apkFile.exists() || apkFile.length() == 0) {
             call.reject("Arquivo da atualização ainda não foi baixado.");
+            return;
+        }
+
+        JSObject verification = new JSObject();
+        if (!verifyUpdateFile(apkFile, call.getString("sha256"), verification)) {
+            call.reject(verification.optString(
+                "reason",
+                "A atualização não passou na verificação de integridade e assinatura."
+            ));
             return;
         }
 

@@ -19,6 +19,7 @@ import {
   installDownloadedUpdate,
   openInstallPermissionSettings,
   recheckInstallPermission,
+  setUpdateWifiOnly,
   subscribeAppUpdater
 } from '../lib/appUpdater';
 
@@ -158,11 +159,27 @@ export const AppUpdateCard: React.FC = () => {
         )}
       </div>
 
+      <label className="flex items-start gap-2.5 text-[11px] text-slate-300 border-t border-slate-800/80 pt-3 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={update.wifiOnly === true}
+          onChange={(e) => setUpdateWifiOnly(e.target.checked)}
+          disabled={update.phase === 'downloading'}
+          className="mt-0.5 accent-orange-500"
+        />
+        <span>
+          Baixar atualizações somente no Wi-Fi
+          <span className="block text-[10px] text-slate-500">
+            Evita consumo de dados móveis. O download fica aguardando uma rede Wi-Fi.
+          </span>
+        </span>
+      </label>
+
       <div className="flex items-start gap-2 text-[10px] text-slate-500 border-t border-slate-800/80 pt-3">
         <Smartphone className="w-3.5 h-3.5 shrink-0 mt-0.5" />
         <p>
-          As atualizações mantêm seus dados locais. Ao instalar, o Android pedirá confirmação do sistema.
-          Se a instalação for bloqueada, permita "Instalar apps desconhecidos" para o Planner.
+          As atualizações mantêm seus dados locais. O APK é conferido por SHA-256 e assinatura antes de instalar.
+          Ao instalar, o Android pedirá confirmação do sistema. Se a instalação for bloqueada, permita "Instalar apps desconhecidos" para o Planner.
         </p>
       </div>
     </div>

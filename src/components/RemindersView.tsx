@@ -208,6 +208,31 @@ export default function RemindersView({
 
             // 2. Check Pomodoro phase transitions (Focus <-> Break)
             if (r.mode === 'pomodoro' && r.pomodoroPhaseEndTimestamp && now >= r.pomodoroPhaseEndTimestamp) {
+              if (r.pomodoroPhasePlan && r.pomodoroPhasePlan.length > 0) {
+                const upcoming = r.pomodoroPhasePlan.find(p => p.end > now);
+                if (!upcoming) return r;
+                if (upcoming.phase === r.pomodoroCurrentPhase && upcoming.cycle === r.pomodoroCurrentCycle) return r;
+                hasChanges = true;
+                if (r.soundEnabled) playReminderChime();
+                if (!isNativePlatform()) {
+                  const isBreak = upcoming.phase === 'break';
+                  sendSystemNotification(
+                    isBreak ? `☕ Hora da Pausa! - ${r.title}` : `⚡ Fim da Pausa! De volta ao Foco - ${r.title}`,
+                    {
+                      body: isBreak
+                        ? `Ciclo de foco finalizado! Descanse por ${r.pomodoroBreakMinutes || 5} minutos.`
+                        : `Hora de retomar o foco (Ciclo ${upcoming.cycle}${r.pomodoroTotalCycles ? ` de ${r.pomodoroTotalCycles}` : ''}).`,
+                      tag: isBreak ? `pomo-break-${r.id}` : `pomo-focus-${r.id}`
+                    }
+                  );
+                }
+                return {
+                  ...r,
+                  pomodoroCurrentPhase: upcoming.phase,
+                  pomodoroCurrentCycle: upcoming.cycle,
+                  pomodoroPhaseEndTimestamp: upcoming.end
+                };
+              }
               hasChanges = true;
               if (r.pomodoroCurrentPhase === 'focus') {
                 // Focus phase ended -> Start break phase
@@ -297,6 +322,28 @@ export default function RemindersView({
     const firstPhaseDurationMins = Math.min(totalMinutes, focusIntervalMins || 25);
     const phaseEndTs = nowMs + (firstPhaseDurationMins * 60 * 1000);
 
+    // Build the full focus/break timeline now so native Android alarms can fire
+    // every phase even while the app is closed.
+    const phasePlan: NonNullable<QuickReminder['pomodoroPhasePlan']> = [];
+    if (mode === 'pomodoro' && targetTs) {
+      let cursor = nowMs;
+      let cycle = 1;
+      let guard = 0;
+      while (cursor < targetTs && guard < 60) {
+        const focusMs = Math.min(Math.max(1, focusIntervalMins || 25) * 60000, targetTs - cursor);
+        if (focusMs <= 0) break;
+        phasePlan.push({ phase: 'focus', start: cursor, end: cursor + focusMs, cycle });
+        cursor += focusMs;
+        if (cursor >= targetTs) break;
+        const breakMs = Math.min(Math.max(1, pomoBreakMinutes || 5) * 60000, targetTs - cursor);
+        if (breakMs <= 0) break;
+        phasePlan.push({ phase: 'break', start: cursor, end: cursor + breakMs, cycle });
+        cursor += breakMs;
+        cycle++;
+        guard++;
+      }
+    }
+
     const newReminder: QuickReminder = {
       id: 'rem-' + Math.random().toString(36).substring(2, 9),
       title: title.trim(),
@@ -323,7 +370,8 @@ export default function RemindersView({
       pomodoroCurrentPhase: 'focus',
       pomodoroCurrentCycle: 1,
       pomodoroTotalCycles: totalCycles,
-      pomodoroPhaseEndTimestamp: phaseEndTs
+      pomodoroPhaseEndTimestamp: phasePlan[0]?.end ?? phaseEndTs,
+      pomodoroPhasePlan: mode === 'pomodoro' && phasePlan.length > 0 ? phasePlan : undefined
     };
 
     setReminders(prev => [newReminder, ...prev]);
@@ -385,11 +433,17 @@ export default function RemindersView({
         const newPhaseEnd = r.pomodoroPhaseRemainingSeconds !== undefined
           ? nowMs + (r.pomodoroPhaseRemainingSeconds * 1000)
           : undefined;
+        const newTarget = nowMs + (r.remainingSecondsWhenPaused * 1000);
+        const shift = r.targetTimestamp ? newTarget - r.targetTimestamp : 0;
+        const shiftedPlan = r.pomodoroPhasePlan
+          ? r.pomodoroPhasePlan.map(p => ({ ...p, start: p.start + shift, end: p.end + shift }))
+          : undefined;
         return {
           ...r,
           paused: false,
-          targetTimestamp: nowMs + (r.remainingSecondsWhenPaused * 1000),
+          targetTimestamp: newTarget,
           pomodoroPhaseEndTimestamp: newPhaseEnd,
+          pomodoroPhasePlan: shiftedPlan,
           remainingSecondsWhenPaused: undefined,
           pomodoroPhaseRemainingSeconds: undefined
         };
@@ -413,7 +467,9 @@ export default function RemindersView({
         return {
           ...r,
           targetTimestamp: r.targetTimestamp + 300000,
-          pomodoroPhaseEndTimestamp: r.pomodoroPhaseEndTimestamp ? r.pomodoroPhaseEndTimestamp + 300000 : undefined
+          pomodoroPhaseEndTimestamp: r.pomodoroPhaseEndTimestamp ? r.pomodoroPhaseEndTimestamp + 300000 : undefined,
+          // Old timeline no longer matches the extended session; fallback scheduling takes over.
+          pomodoroPhasePlan: undefined
         };
       }
       return r;

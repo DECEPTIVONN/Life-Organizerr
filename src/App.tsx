@@ -71,9 +71,11 @@ import {
 } from './utils/reviewReminderUtils';
 import { normalizeCardIconName } from './utils/cardIconUtils';
 import { sendSystemNotification, syncAlarmsToServiceWorker, isNativePlatform } from './lib/notificationHelper';
-import { attachNativeNotificationNavigation, requestNativeNotificationPermission } from './lib/nativeNotifications';
+import { attachNativeNotificationNavigation, requestNativeNotificationPermission, getNativeNotificationStatus, isNativeAndroid } from './lib/nativeNotifications';
 import { initAutoUpdater } from './lib/appUpdater';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { NativeHealthBanner } from './components/NativeHealthBanner';
+import { App as CapacitorApp } from '@capacitor/app';
 
 import { DEFAULT_VISION_BOARD_CARDS } from './utils/visionBoardDefaults';
 import type { BankAccount, CreditCardItem, DebtItem, BudgetLimit } from './components/FinancesView';
@@ -2122,6 +2124,82 @@ export default function App() {
       return () => window.clearTimeout(promptTimer);
     }
   }, []);
+
+  // Native notification quick actions ("Concluir" / "Adiar 10 min") and resume health checks
+  useEffect(() => {
+    const handleNotificationAction = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      if (detail.actionId !== 'complete') return;
+      try {
+        if (detail.kind === 'task' && detail.taskId) {
+          setDailyTasks(prev => prev.map(t => t.id === detail.taskId ? { ...t, completed: true } : t));
+        } else if (detail.kind === 'reminder' || detail.kind === 'pomodoro' || detail.kind === 'timer') {
+          const rawId = String(detail.alarmId || '');
+          const id = rawId.startsWith('reminder-') ? rawId.slice('reminder-'.length) : rawId;
+          if (id) {
+            setReminders(prev => prev.map(r => r.id === id ? { ...r, status: 'completed' as const } : r));
+          }
+        }
+        window.dispatchEvent(new Event('planner:resync-alarms'));
+      } catch (err) {
+        console.warn('[Planner] Notification action failed:', err);
+      }
+    };
+    window.addEventListener('planner:notification-action', handleNotificationAction);
+    return () => window.removeEventListener('planner:notification-action', handleNotificationAction);
+  }, []);
+
+  // On Android, re-check permissions/battery on every resume and reschedule alarms
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    let isMounted = true;
+    let handle: { remove: () => Promise<void> } | null = null;
+
+    const checkHealth = async () => {
+      try {
+        const status = await getNativeNotificationStatus();
+        if (!isMounted) return;
+        window.dispatchEvent(new CustomEvent('planner:native-health', { detail: status }));
+        if (status.permission === 'granted') {
+          window.dispatchEvent(new Event('planner:resync-alarms'));
+        }
+      } catch {}
+    };
+
+    checkHealth();
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) checkHealth();
+    })
+      .then((h) => { handle = h; })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+      if (handle) handle.remove().catch(() => {});
+    };
+  }, []);
+
+  // Android hardware back button: close the sidebar, return to dashboard, then minimize
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    CapacitorApp.addListener('backButton', () => {
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return;
+      }
+      if (activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        return;
+      }
+      CapacitorApp.minimizeApp().catch(() => {});
+    })
+      .then((h) => { handle = h; })
+      .catch(() => {});
+    return () => {
+      if (handle) handle.remove().catch(() => {});
+    };
+  }, [sidebarOpen, activeTab]);
 
   // Deep-link navigation when a native notification is tapped
   useEffect(() => {
@@ -4379,7 +4457,7 @@ export default function App() {
       {/* 2. Main Workspace Area (responsive margin/padding for the fixed desktop HUD and mobile header) */}
       <main 
         id="workspace-area" 
-        className={`flex-1 overflow-x-hidden min-h-screen pt-16 pb-28 lg:pt-8 lg:pb-8 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] relative ${
+        className={`app-safe-main flex-1 overflow-x-hidden min-h-screen pt-16 pb-28 lg:pt-8 lg:pb-8 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] relative ${
           sidebarPinned ? 'lg:pl-64' : 'lg:pl-[76px]'
         }`}
       >
@@ -4653,6 +4731,7 @@ export default function App() {
       )}
 
       {/* Aviso global de atualização automática do APK Android */}
+      <NativeHealthBanner />
       <AppUpdateBanner />
     </div>
   );

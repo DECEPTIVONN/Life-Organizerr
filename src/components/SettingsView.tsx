@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { requestNotificationPermission, sendSystemNotification } from '../lib/notificationHelper';
 import { NotificationSettings } from './NotificationSettings';
 import { AppUpdateCard } from './AppUpdateCard';
+import { isNativeAndroid } from '../lib/nativeNotifications';
+import { shareBackupNative } from '../lib/backup';
 import { 
   User, 
   Lock, 
@@ -905,7 +907,7 @@ export default function SettingsView({
     setTimeout(() => setSaveFeedback(null), 3000);
   };
 
-  const handleDownloadData = () => {
+  const handleDownloadData = async () => {
     try {
       const storageData: Record<string, any> = {};
       for (let i = 0; i < localStorage.length; i++) {
@@ -934,16 +936,27 @@ export default function SettingsView({
       };
       
       const jsonString = JSON.stringify(backupObj, null, 2);
+      const dateStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const fileName = `planner_backup_${dateStr}.json`;
+
+      if (isNativeAndroid()) {
+        await shareBackupNative(fileName, jsonString);
+        localStorage.setItem('planner_last_backup_at', new Date().toISOString());
+        addXp(15);
+        alert(`✅ Backup gerado com sucesso!\n\nEscolha onde salvar ou compartilhar o arquivo ${fileName} (Downloads, Drive, arquivos, etc.).\n${Object.keys(storageData).length} blocos de dados incluídos.`);
+        return;
+      }
+
       const blob = new Blob([jsonString], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const dateStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      a.download = `planner_backup_${dateStr}.json`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      localStorage.setItem('planner_last_backup_at', new Date().toISOString());
       
       addXp(15);
       alert(`✅ Exportação local concluída com sucesso!\n\nArquivo JSON baixado contendo ${Object.keys(storageData).length} blocos de dados (metas, tarefas, finanças, rotinas, anotações, diário e hábitos).`);
@@ -980,6 +993,7 @@ export default function SettingsView({
         });
 
         localStorage.setItem('mbc_last_local_write', new Date().toISOString());
+        localStorage.setItem('planner_last_restore_at', new Date().toISOString());
         addXp(30);
         alert(`✅ Backup restaurado com sucesso!\n\n${keysRestored} blocos de dados carregados. O Planner será recarregado agora.`);
         window.location.reload();
@@ -1295,7 +1309,9 @@ export default function SettingsView({
                 <Download className="h-4.5 w-4.5 text-zinc-500 mt-1 shrink-0" />
                 <div className="flex-1 space-y-0.5">
                   <h4 className="text-xs font-bold text-zinc-200">Exportar backup dos dados (Baixar .JSON)</h4>
-                  <p className="text-[10px] text-zinc-500 font-mono">Baixe um arquivo JSON com todas as suas metas, tarefas, hábitos, finanças e anotações.</p>
+                  <p className="text-[10px] text-zinc-500 font-mono">
+                    Gere um arquivo JSON com todos os seus dados locais. No Android, o app abre o menu de compartilhar/salvar.
+                  </p>
                 </div>
                 <ChevronRight className="h-4 w-4 text-zinc-600 mt-1.5" />
               </div>
@@ -1307,7 +1323,9 @@ export default function SettingsView({
                 <Upload className="h-4.5 w-4.5 text-orange-500 mt-1 shrink-0" />
                 <div className="flex-1 space-y-0.5">
                   <h4 className="text-xs font-bold text-orange-400">Restaurar backup existente (Upload .JSON)</h4>
-                  <p className="text-[10px] text-zinc-500 font-mono">Selecione um arquivo de backup para restaurar instantaneamente todos os seus dados sem perdas.</p>
+                  <p className="text-[10px] text-zinc-500 font-mono">
+                    Selecione um arquivo de backup para restaurar todos os seus dados locais. O app recarrega em seguida.
+                  </p>
                 </div>
                 <input 
                   type="file" 

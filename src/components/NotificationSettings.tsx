@@ -28,6 +28,8 @@ import {
   requestNativeExactAlarmPermission,
   scheduleNativeTestAlarm,
   sendNativeImmediateNotification,
+  openBatteryOptimizationSettings,
+  openAppNotificationSettings,
   NativeNotificationStatus
 } from '../lib/nativeNotifications';
 
@@ -55,6 +57,16 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
 
   const platform = getPlatformType();
   const timezone = getUserTimezone();
+
+  const handleOpenBatterySettings = async () => {
+    await openBatteryOptimizationSettings();
+    setTimeout(() => { loadStatus(); }, 1500);
+  };
+
+  const handleOpenSystemNotificationSettings = async () => {
+    await openAppNotificationSettings();
+    setTimeout(() => { loadStatus(); }, 1500);
+  };
 
   const triggerAlarmsResync = () => {
     try {
@@ -449,6 +461,33 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
         )}
       </div>
 
+      {/* Battery optimization status for Android */}
+      {isAndroidNative && nativeStatus && nativeStatus.batteryOptimizationIgnored === false && (
+        <div className="p-3.5 rounded-xl bg-amber-950/20 border border-amber-800/40 flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="text-xs text-slate-300 space-y-2 flex-1">
+            <p className="font-semibold text-amber-200">Libere o Planner da economia de bateria</p>
+            <p className="text-slate-400">
+              Fabricantes como Xiaomi, Samsung e Motorola podem atrasar ou cancelar alarmes com o app fechado.
+              Toque abaixo e escolha "Sem restrições" (ou "Não otimizar").
+            </p>
+            <button
+              onClick={handleOpenBatterySettings}
+              disabled={loading}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/30 text-[11px] font-semibold transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" /> Abrir configurações de bateria
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isAndroidNative && nativeStatus && nativeStatus.batteryOptimizationIgnored === true && (
+        <div className="p-2.5 rounded-xl bg-emerald-950/20 border border-emerald-800/40 text-[11px] text-emerald-300 flex items-center gap-2">
+          <CheckCircle2 className="w-3.5 h-3.5" /> Bateria: o Planner está livre de otimização.
+        </div>
+      )}
+
       {/* Exact alarm warning for Android */}
       {exactAlarmDenied && permission === 'granted' && (
         <div className="p-3.5 rounded-xl bg-amber-950/20 border border-amber-800/40 flex items-start gap-3">
@@ -539,6 +578,25 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
                 <strong className="text-white">Compartilhar</strong> no Safari e selecione{' '}
                 <strong className="text-white">"Adicionar à Tela de Início"</strong>. Abra o app pelo ícone criado antes de ativar as notificações.
               </p>
+            </div>
+          </div>
+        )}
+
+        {isAndroidNative && permission !== 'granted' && (
+          <div className="p-3.5 rounded-xl bg-rose-950/20 border border-rose-800/40 flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <div className="text-xs text-slate-300 space-y-2 flex-1">
+              <p className="font-semibold text-rose-200">Notificações bloqueadas no Android</p>
+              <p className="text-slate-400">
+                Sem a permissão de notificações, nenhum alarme pode aparecer. Abra as configurações do sistema e permita notificações para o Planner.
+              </p>
+              <button
+                onClick={handleOpenSystemNotificationSettings}
+                disabled={loading}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/30 text-[11px] font-semibold transition-colors"
+              >
+                <Bell className="w-3.5 h-3.5" /> Abrir configurações de notificações
+              </button>
             </div>
           </div>
         )}

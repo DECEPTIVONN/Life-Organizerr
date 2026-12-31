@@ -6,7 +6,8 @@ import {
   isNativePlatform as nativePlatformCheck,
   requestNativeNotificationPermission,
   sendNativeImmediateNotification,
-  scheduleNativeAlarms
+  scheduleNativeAlarms,
+  getSnoozedAlarms
 } from './nativeNotifications';
 
 export function isNativePlatform(): boolean {
@@ -34,7 +35,7 @@ export async function sendSystemNotification(
   title: string,
   options?: NotificationOptions & { body?: string; tag?: string }
 ): Promise<boolean> {
-  const resolvedTitle = title.includes('Life Organizer') ? title : `Life Organizer • ${title}`;
+  const resolvedTitle = title.startsWith('Planner') ? title : `Planner • ${title}`;
 
   if (nativePlatformCheck()) {
     return sendNativeImmediateNotification(resolvedTitle, options?.body, {
@@ -153,8 +154,9 @@ export async function syncAlarmsToServiceWorker(payload: {
   if (nativePlatformCheck()) {
     try {
       const reviewSettings = getReviewRemindersSettings();
+      const snoozed = getSnoozedAlarms();
       const nativeAlarms = isBgEnabled
-        ? buildAllAlarms({
+        ? [...buildAllAlarms({
             reminders: payload.reminders,
             dailyTasks: payload.dailyTasks,
             routine: payload.routine,
@@ -165,7 +167,7 @@ export async function syncAlarmsToServiceWorker(payload: {
             dailySpaceTime: payload.dailySpaceTime,
             weeklyReview: { ...reviewSettings.weekly, enabled: reviewSettings.weekly.enabled },
             monthlyReview: { ...reviewSettings.monthly, enabled: reviewSettings.monthly.enabled }
-          })
+          }), ...snoozed]
         : [];
 
       scheduleNativeAlarms(nativeAlarms)
