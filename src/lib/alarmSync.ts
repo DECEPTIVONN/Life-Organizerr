@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiUrl';
 import { ClientScheduledAlarm, getUserTimezone } from './alarmBuilder';
 import { enqueueMutation } from './indexedDbQueue';
 
@@ -64,7 +65,7 @@ export async function getOrRegisterPushSubscription(): Promise<PushSubscription 
     let subscription = await registration.pushManager.getSubscription();
 
     if (!subscription) {
-      const res = await fetch('/api/push/vapid-public-key');
+      const res = await apiFetch('/api/push/vapid-public-key');
       if (!res.ok) return null;
       const { publicKey } = await res.json();
       if (!publicKey) return null;
@@ -140,7 +141,7 @@ export async function syncAlarmsToServer(
       removeIds
     };
 
-    const res = await fetch('/api/push/sync-alarms', {
+    const res = await apiFetch('/api/push/sync-alarms', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -198,7 +199,7 @@ export function debouncedSyncAlarms(
  */
 export async function immediateCancelAlarm(alarmId: string, syncKey: string = 'GUEST'): Promise<boolean> {
   try {
-    const res = await fetch('/api/push/complete', {
+    const res = await apiFetch('/api/push/complete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ alarmId, syncKey })
@@ -222,7 +223,7 @@ export async function sendImmediateTestPush(syncKey: string = 'GUEST'): Promise<
       };
     }
 
-    const res = await fetch('/api/push/send', {
+    const res = await apiFetch('/api/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -278,7 +279,7 @@ export async function scheduleTestAlarmInOneMinute(syncKey: string = 'GUEST'): P
  */
 export async function fetchPushDiagnostics(syncKey: string = 'GUEST') {
   try {
-    const res = await fetch(`/api/push/status?syncKey=${encodeURIComponent(syncKey)}`);
+    const res = await apiFetch(`/api/push/status?syncKey=${encodeURIComponent(syncKey)}`);
     if (!res.ok) return null;
     return await res.json();
   } catch {

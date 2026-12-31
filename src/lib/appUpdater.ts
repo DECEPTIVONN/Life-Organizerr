@@ -228,11 +228,11 @@ function parseReleaseInfo(release: any): ReleaseUpdateInfo | null {
           };
         }
         if (apkUrl && !sha256) {
-          console.warn('[Planner Updater] Release sem SHA-256; atualização ignorada por segurança.');
+          console.warn('[Life Organizer Updater] Release sem SHA-256; atualização ignorada por segurança.');
         }
       }
     } catch (err) {
-      console.warn('[Planner Updater] Invalid update marker:', err);
+      console.warn('[Life Organizer Updater] Invalid update marker:', err);
     }
   }
 
@@ -627,7 +627,7 @@ export async function openInstallPermissionSettings(): Promise<void> {
   try {
     await NativeAppUpdater.openInstallPermissionSettings();
   } catch (err) {
-    console.warn('[Planner Updater] Could not open install settings:', err);
+    console.warn('[Life Organizer Updater] Could not open install settings:', err);
   }
 }
 
@@ -650,7 +650,7 @@ export async function installDownloadedUpdate(): Promise<AppUpdateState> {
     if (!permission.granted) {
       setState({
         phase: 'permission-required',
-        lastMessage: 'Permita que o Planner instale aplicativos para concluir a atualização.'
+        lastMessage: 'Permita que o Life Organizer instale aplicativos para concluir a atualização.'
       });
       await openInstallPermissionSettings();
       return state;
@@ -660,7 +660,7 @@ export async function installDownloadedUpdate(): Promise<AppUpdateState> {
     if (result.status === 'permission_required') {
       setState({
         phase: 'permission-required',
-        lastMessage: 'Permita que o Planner instale aplicativos para concluir a atualização.'
+        lastMessage: 'Permita que o Life Organizer instale aplicativos para concluir a atualização.'
       });
       await openInstallPermissionSettings();
       return state;
@@ -707,7 +707,7 @@ export function initAutoUpdater(): void {
       checkForUpdate({ silent: true, autoDownload: true }).catch(() => {});
     });
   } catch (err) {
-    console.warn('[Planner Updater] appStateChange listener failed:', err);
+    console.warn('[Life Organizer Updater] appStateChange listener failed:', err);
   }
 
   // Resume an interrupted download/ready state saved from a previous session.

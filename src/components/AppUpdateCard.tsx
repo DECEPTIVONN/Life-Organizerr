@@ -179,7 +179,7 @@ export const AppUpdateCard: React.FC = () => {
         <Smartphone className="w-3.5 h-3.5 shrink-0 mt-0.5" />
         <p>
           As atualizações mantêm seus dados locais. O APK é conferido por SHA-256 e assinatura antes de instalar.
-          Ao instalar, o Android pedirá confirmação do sistema. Se a instalação for bloqueada, permita "Instalar apps desconhecidos" para o Planner.
+          Ao instalar, o Android pedirá confirmação do sistema. Se a instalação for bloqueada, permita "Instalar apps desconhecidos" para o Life Organizer.
         </p>
       </div>
     </div>

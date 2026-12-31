@@ -598,7 +598,7 @@ export default function GoalsView({
             Metas de Vida
           </h1>
           <p className="text-gray-400 text-xs mt-1">
-            Seu planner de alta performance dividido em pilares fundamentais.
+            Seu Life Organizer de alta performance dividido em pilares fundamentais.
           </p>
         </div>
 

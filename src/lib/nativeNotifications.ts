@@ -67,7 +67,7 @@ async function ensureNotificationActionTypes(): Promise<void> {
     });
     actionTypesRegistered = true;
   } catch (err) {
-    console.warn('[Planner Native] Could not register notification actions:', err);
+    console.warn('[Life Organizer Native] Could not register notification actions:', err);
   }
 }
 
@@ -85,7 +85,7 @@ export async function ensureAlarmChannel(): Promise<void> {
       lightColor: '#f97316'
     });
   } catch (err) {
-    console.warn('[Planner Native] Could not create notification channel:', err);
+    console.warn('[Life Organizer Native] Could not create notification channel:', err);
   }
   await ensureNotificationActionTypes();
 }
@@ -114,7 +114,7 @@ export async function openBatteryOptimizationSettings(): Promise<void> {
   try {
     await NativeDeviceHelper.openBatteryOptimizationSettings();
   } catch (err) {
-    console.warn('[Planner Native] Could not open battery settings:', err);
+    console.warn('[Life Organizer Native] Could not open battery settings:', err);
   }
 }
 
@@ -123,7 +123,7 @@ export async function openAppNotificationSettings(): Promise<void> {
   try {
     await NativeDeviceHelper.openAppNotificationSettings();
   } catch (err) {
-    console.warn('[Planner Native] Could not open notification settings:', err);
+    console.warn('[Life Organizer Native] Could not open notification settings:', err);
   }
 }
 
@@ -189,7 +189,7 @@ export async function requestNativeNotificationPermission(): Promise<boolean> {
     const result = await LocalNotifications.requestPermissions();
     return result.display === 'granted';
   } catch (err) {
-    console.warn('[Planner Native] Permission request failed:', err);
+    console.warn('[Life Organizer Native] Permission request failed:', err);
     return false;
   }
 }
@@ -200,7 +200,7 @@ export async function requestNativeExactAlarmPermission(): Promise<boolean> {
     const result = await LocalNotifications.changeExactNotificationSetting();
     return result.exact_alarm === 'granted';
   } catch (err) {
-    console.warn('[Planner Native] Exact alarm setting request failed:', err);
+    console.warn('[Life Organizer Native] Exact alarm setting request failed:', err);
     return false;
   }
 }
@@ -492,7 +492,7 @@ export function snoozeNativeAlarm(
     const filtered = entries.filter((e) => e.id !== id);
     localStorage.setItem(SNOOZED_KEY, JSON.stringify([...filtered, next]));
   } catch (err) {
-    console.warn('[Planner Native] Could not snooze alarm:', err);
+    console.warn('[Life Organizer Native] Could not snooze alarm:', err);
   }
 }
 
@@ -557,13 +557,13 @@ async function doScheduleNativeAlarms(alarms: ClientScheduledAlarm[]): Promise<b
         await LocalNotifications.cancel({ notifications: pendingIds });
       }
     } catch (err) {
-      console.warn('[Planner Native] Could not clear previous alarms:', err);
+      console.warn('[Life Organizer Native] Could not clear previous alarms:', err);
     }
 
     if (notifications.length > 0) {
       const result = await LocalNotifications.schedule({ notifications });
       if (result?.warning) {
-        console.warn('[Planner Native] Scheduled with warning:', result.warning);
+        console.warn('[Life Organizer Native] Scheduled with warning:', result.warning);
       }
     }
 
@@ -573,7 +573,7 @@ async function doScheduleNativeAlarms(alarms: ClientScheduledAlarm[]): Promise<b
 
     return true;
   } catch (err) {
-    console.error('[Planner Native] Failed to schedule native alarms:', err);
+    console.error('[Life Organizer Native] Failed to schedule native alarms:', err);
     return false;
   }
 }
@@ -601,7 +601,7 @@ export async function sendNativeImmediateNotification(
         {
           id: numericId,
           title,
-          body: body || 'Notificação do Planner',
+          body: body || 'Notificação do Life Organizer',
           largeBody: body,
           channelId: ALARM_CHANNEL_ID,
           autoCancel: true,
@@ -616,7 +616,7 @@ export async function sendNativeImmediateNotification(
     });
     return true;
   } catch (err) {
-    console.error('[Planner Native] Immediate notification failed:', err);
+    console.error('[Life Organizer Native] Immediate notification failed:', err);
     return false;
   }
 }
@@ -647,7 +647,7 @@ export async function scheduleNativeTestAlarm(seconds = 60): Promise<{ success: 
       notifications: [
         {
           id: 2099999990,
-          title: 'Planner • Alarme de Teste',
+          title: 'Life Organizer • Alarme de Teste',
           body: `Este alarme foi agendado pelo sistema nativo para daqui a ${Math.round(Math.max(5, seconds) / 60 * 10) / 10} min. Funciona com o app fechado.`,
           largeBody: 'Este alarme foi agendado pelo sistema nativo e funciona com o aplicativo fechado ou em segundo plano.',
           channelId: ALARM_CHANNEL_ID,
@@ -738,10 +738,10 @@ export async function attachNativeNotificationNavigation(): Promise<void> {
           })
         );
       } catch (err) {
-        console.warn('[Planner Native] Navigation dispatch failed:', err);
+        console.warn('[Life Organizer Native] Navigation dispatch failed:', err);
       }
     });
   } catch (err) {
-    console.warn('[Planner Native] Could not attach notification listener:', err);
+    console.warn('[Life Organizer Native] Could not attach notification listener:', err);
   }
 }

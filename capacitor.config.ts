@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.plannerextraordinario.app',
-  appName: 'Planner',
+  appName: 'Life Organizer',
   webDir: 'dist',
   server: {
     androidScheme: 'https'

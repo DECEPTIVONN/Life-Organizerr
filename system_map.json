@@ -1,5 +1,5 @@
 {
-  "project": "Planner (Life Organizer)",
+  "project": "Life Organizer",
   "version": "1.1.0",
   "updatedAt": "2026-12-31",
   "targets": {
@@ -18,7 +18,7 @@
     "android": {
       "framework": "Capacitor 8 (@capacitor/core, @capacitor/android, @capacitor/cli)",
       "appId": "com.plannerextraordinario.app",
-      "appName": "Planner",
+      "appName": "Life Organizer",
       "webDir": "dist",
       "project": "android/",
       "mainActivity": "android/app/src/main/java/com/plannerextraordinario/app/MainActivity.java",

@@ -76,10 +76,10 @@ export const NativeHealthBanner: React.FC = () => {
             <p className="text-xs font-bold text-white">Melhore a pontualidade dos alarmes</p>
             <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
               {exactDenied && batteryLimited
-                ? 'Permita alarmes exatos e libere o Planner da economia de bateria.'
+                ? 'Permita alarmes exatos e libere o Life Organizer da economia de bateria.'
                 : exactDenied
-                ? 'Permita "Alarmes e lembretes" para o Planner disparar no horário exato.'
-                : 'Libere o Planner da economia de bateria para não atrasar lembretes.'}
+                ? 'Permita "Alarmes e lembretes" para o Life Organizer disparar no horário exato.'
+                : 'Libere o Life Organizer da economia de bateria para não atrasar lembretes.'}
             </p>
           </div>
           <button

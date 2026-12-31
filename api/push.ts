@@ -99,7 +99,7 @@ const SyncAlarmsSchema = z.object({
 
 const SendTestSchema = z.object({
   syncKey: z.string().optional().default("GUEST"),
-  title: z.string().optional().default("TRONUS Planner"),
+  title: z.string().optional().default("TRONUS Life Organizer"),
   body: z.string().optional().default("Teste de notificação com o app fechado!"),
   url: z.string().optional().default("/"),
   tag: z.string().optional()

@@ -1,9 +1,10 @@
+import { apiFetch } from './apiUrl';
 export async function refreshGoogleAccessToken(): Promise<string | null> {
   const refreshToken = localStorage.getItem('google_calendar_refresh_token');
   if (!refreshToken) return null;
 
   try {
-    const res = await fetch('/api/auth/google/refresh', {
+    const res = await apiFetch('/api/auth/google/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: refreshToken })

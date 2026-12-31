@@ -84,6 +84,28 @@ const getRedirectUri = (req: express.Request) => {
   return `${protocol}://${host}/auth/callback`;
 };
 
+// Native Android deep-link return used after Google OAuth in the APK.
+const NATIVE_OAUTH_REDIRECT = "com.plannerextraordinario.app://auth/callback";
+const isAllowedNativeRedirect = (value: unknown): value is string =>
+  typeof value === "string" && value === NATIVE_OAUTH_REDIRECT;
+
+function parseOAuthState(raw: unknown, fallbackRedirect: string): { redirectUri: string; nativeRedirect?: string } {
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { redirectUri: fallbackRedirect };
+  }
+  if (raw.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw);
+      const redirectUri = isSafeRedirectUrl(parsed?.redirectUri) ? parsed.redirectUri : fallbackRedirect;
+      const nativeRedirect = isAllowedNativeRedirect(parsed?.nativeRedirect) ? parsed.nativeRedirect : undefined;
+      return { redirectUri, nativeRedirect };
+    } catch {
+      return { redirectUri: fallbackRedirect };
+    }
+  }
+  return { redirectUri: isSafeRedirectUrl(raw) ? raw : fallbackRedirect };
+}
+
 // Google OAuth URL Generation
 app.get(["/api/auth/google/url", "/auth/google/url"], (req, res) => {
   const client_id = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || process.env.OAUTH_CLIENT_ID;
@@ -114,7 +136,11 @@ app.get(["/api/auth/google/url", "/auth/google/url"], (req, res) => {
     ? requestedScope 
     : defaultScopes.join(" ");
 
-  const state = clientRedirectUri;
+  const rawNativeRedirect = req.query.native_redirect;
+  const nativeRedirect = isAllowedNativeRedirect(rawNativeRedirect) ? rawNativeRedirect : undefined;
+  const state = nativeRedirect
+    ? JSON.stringify({ redirectUri: clientRedirectUri, nativeRedirect })
+    : clientRedirectUri;
 
   const params = new URLSearchParams({
     client_id,
@@ -170,11 +196,69 @@ app.post(["/api/auth/google/refresh", "/auth/google/refresh"], async (req, res) 
   }
 });
 
+// OAuth Token Exchange Route (used by the Android app after the deep-link return)
+app.post(["/api/auth/google/exchange", "/auth/google/exchange"], async (req, res) => {
+  const { code, redirect_uri } = req.body || {};
+  if (!code || typeof code !== "string") {
+    return res.status(400).json({ error: "Código de autorização ausente." });
+  }
+
+  const client_id = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || process.env.OAUTH_CLIENT_ID;
+  const client_secret = process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || process.env.OAUTH_CLIENT_SECRET;
+  if (!client_id || !client_secret) {
+    return res.status(500).json({ error: "Credenciais de cliente Google não configuradas no servidor." });
+  }
+
+  const redirectUri = typeof redirect_uri === "string" && isSafeRedirectUrl(redirect_uri)
+    ? redirect_uri
+    : getRedirectUri(req);
+
+  try {
+    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id,
+        client_secret,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code"
+      }).toString()
+    });
+
+    if (!tokenResponse.ok) {
+      const errText = await tokenResponse.text();
+      return res.status(tokenResponse.status).json({ error: `Falha ao trocar código do Google: ${errText}` });
+    }
+
+    const tokens = await tokenResponse.json();
+    let profile: any = {};
+    const userInfoResponse = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+      headers: { Authorization: `Bearer ${tokens.access_token}` }
+    });
+    if (userInfoResponse.ok) {
+      profile = await userInfoResponse.json();
+    }
+
+    return res.json({ tokens, profile });
+  } catch (err: any) {
+    console.error("[Life Organizer Server] Google code exchange error:", err);
+    return res.status(500).json({ error: err?.message || "Erro ao trocar código do Google." });
+  }
+});
+
 // OAuth Callback Route
 app.get(["/auth/callback", "/auth/callback/", "/api/auth/callback"], async (req, res) => {
   const { code, error, state } = req.query;
+  const { redirectUri: stateRedirectUri, nativeRedirect } = parseOAuthState(state, getRedirectUri(req));
+  const redirectNativeError = (message: string): boolean => {
+    if (!nativeRedirect) return false;
+    res.redirect(`${nativeRedirect}?error=${encodeURIComponent(message)}`);
+    return true;
+  };
 
   if (error) {
+    if (redirectNativeError(String(error))) return;
     const safeErrObj = safeJsonForHtmlScript(error);
     const safeErrHtml = escapeHtml(String(error));
     return res.send(`
@@ -197,17 +281,14 @@ app.get(["/auth/callback", "/auth/callback/", "/api/auth/callback"], async (req,
   }
 
   if (!code) {
+    if (redirectNativeError("Código de autorização ausente.")) return;
     return res.status(400).send("Código de autorização ausente.");
   }
 
   try {
     const client_id = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || process.env.OAUTH_CLIENT_ID;
     const client_secret = process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || process.env.OAUTH_CLIENT_SECRET;
-
-    let redirectUri = getRedirectUri(req);
-    if (state && typeof state === "string" && isSafeRedirectUrl(state)) {
-      redirectUri = state;
-    }
+    const redirectUri = stateRedirectUri;
 
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
@@ -241,6 +322,10 @@ app.get(["/auth/callback", "/auth/callback/", "/api/auth/callback"], async (req,
       profile = await userInfoResponse.json();
     }
 
+    if (nativeRedirect) {
+      return res.redirect(`${nativeRedirect}?code=${encodeURIComponent(String(code))}&redirect_uri=${encodeURIComponent(redirectUri)}`);
+    }
+
     const safeTokensStr = safeJsonForHtmlScript(tokens);
     const safeProfileStr = safeJsonForHtmlScript(profile);
 
@@ -266,7 +351,8 @@ app.get(["/auth/callback", "/auth/callback/", "/api/auth/callback"], async (req,
       </html>
     `);
   } catch (err: any) {
-    console.error("[Planner Server] OAuth callback error:", err);
+    console.error("[Life Organizer Server] OAuth callback error:", err);
+    if (redirectNativeError(err.message || "Erro de autorização")) return;
     const safeErrMsg = safeJsonForHtmlScript(err.message || "Erro de autorização");
     const safeErrText = escapeHtml(err.message || "Erro de autorização");
     res.send(`

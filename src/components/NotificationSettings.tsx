@@ -131,7 +131,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
         } else {
           setFeedback({
             type: 'error',
-            text: 'Permissão de notificações negada. Abra as configurações do Android → Aplicativos → Planner → Notificações para permitir.'
+            text: 'Permissão de notificações negada. Abra as configurações do Android → Aplicativos → Life Organizer → Notificações para permitir.'
           });
         }
         return;
@@ -177,7 +177,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
       if (isNative) {
         const ok = await sendNativeImmediateNotification(
           'Life Organizer • Notificação de Teste',
-          'As notificações nativas do Planner estão funcionando!'
+          'As notificações nativas do Life Organizer estão funcionando!'
         );
         setFeedback({
           type: ok ? 'success' : 'error',
@@ -466,7 +466,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
         <div className="p-3.5 rounded-xl bg-amber-950/20 border border-amber-800/40 flex items-start gap-3">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div className="text-xs text-slate-300 space-y-2 flex-1">
-            <p className="font-semibold text-amber-200">Libere o Planner da economia de bateria</p>
+            <p className="font-semibold text-amber-200">Libere o Life Organizer da economia de bateria</p>
             <p className="text-slate-400">
               Fabricantes como Xiaomi, Samsung e Motorola podem atrasar ou cancelar alarmes com o app fechado.
               Toque abaixo e escolha "Sem restrições" (ou "Não otimizar").
@@ -484,7 +484,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
 
       {isAndroidNative && nativeStatus && nativeStatus.batteryOptimizationIgnored === true && (
         <div className="p-2.5 rounded-xl bg-emerald-950/20 border border-emerald-800/40 text-[11px] text-emerald-300 flex items-center gap-2">
-          <CheckCircle2 className="w-3.5 h-3.5" /> Bateria: o Planner está livre de otimização.
+          <CheckCircle2 className="w-3.5 h-3.5" /> Bateria: o Life Organizer está livre de otimização.
         </div>
       )}
 
@@ -561,7 +561,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
               <p className="font-semibold text-emerald-200">Notificações nativas do aplicativo</p>
               <p className="text-slate-400">
                 Tarefas do checklist, rotina, lembretes, timers, pomodoro, notas, agenda, Meu Dia e revisões são
-                agendados diretamente no sistema operacional. Eles continuam funcionando com o Planner fechado e
+                agendados diretamente no sistema operacional. Eles continuam funcionando com o Life Organizer fechado e
                 são restaurados após reiniciar o aparelho.
               </p>
             </div>
@@ -588,7 +588,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
             <div className="text-xs text-slate-300 space-y-2 flex-1">
               <p className="font-semibold text-rose-200">Notificações bloqueadas no Android</p>
               <p className="text-slate-400">
-                Sem a permissão de notificações, nenhum alarme pode aparecer. Abra as configurações do sistema e permita notificações para o Planner.
+                Sem a permissão de notificações, nenhum alarme pode aparecer. Abra as configurações do sistema e permita notificações para o Life Organizer.
               </p>
               <button
                 onClick={handleOpenSystemNotificationSettings}
@@ -608,7 +608,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
               <p className="font-semibold text-amber-200">Dica para Android (Xiaomi, Samsung, Motorola):</p>
               <p className="text-slate-400">
                 Para evitar que a economia de bateria do fabricante atrase alarmes: abra as configurações do aparelho, vá em{' '}
-                <strong className="text-white">Aplicativos → Planner → Bateria</strong> e selecione{' '}
+                <strong className="text-white">Aplicativos → Life Organizer → Bateria</strong> e selecione{' '}
                 <strong className="text-white">"Sem restrições"</strong>.
               </p>
             </div>

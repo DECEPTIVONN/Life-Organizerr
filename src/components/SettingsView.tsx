@@ -1,3 +1,4 @@
+import { apiFetch, isNativeApp } from '../utils/apiUrl';
 import React, { useState, useEffect } from 'react';
 import { requestNotificationPermission, sendSystemNotification } from '../lib/notificationHelper';
 import { NotificationSettings } from './NotificationSettings';
@@ -71,6 +72,7 @@ import QRCode from 'qrcode';
 import { setSupabaseConfig, testSupabaseConnection } from '../lib/supabase';
 import { authorizeQrLoginSession, createQrLoginSession, checkQrLoginSessionStatus, QrLoginSession } from '../lib/auth';
 import { saveGoogleOAuthTokens, clearGoogleOAuthSession, refreshGoogleAccessToken, getValidGoogleAccessToken } from '../utils/googleToken';
+import { startNativeGoogleOAuth } from '../utils/googleOAuth';
 import {
   ConnectedDevice,
   syncAndRegisterCurrentDevice,
@@ -711,9 +713,19 @@ export default function SettingsView({
   });
 
   const handleGoogleLogin = async () => {
+    if (isNativeApp()) {
+      try {
+        const { tokens, profile } = await startNativeGoogleOAuth('calendar');
+        saveGoogleOAuthTokens(tokens, profile);
+        window.postMessage({ type: 'GOOGLE_OAUTH_SUCCESS', tokens, profile }, window.location.origin);
+      } catch (err: any) {
+        alert('Erro ao conectar ao Google Agenda: ' + (err?.message || 'Falha de rede.'));
+      }
+      return;
+    }
     try {
       const redirectUri = `${window.location.origin}/auth/callback`;
-      const response = await fetch(`/api/auth/google/url?redirect_uri=${encodeURIComponent(redirectUri)}&scope=calendar`);
+      const response = await apiFetch(`/api/auth/google/url?redirect_uri=${encodeURIComponent(redirectUri)}&scope=calendar`);
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
@@ -926,7 +938,7 @@ export default function SettingsView({
       
       const backupObj = {
         _meta: {
-          appName: 'Planner Extraordinário',
+          appName: 'Life Organizer Extraordinário',
           exportedAt: new Date().toISOString(),
           version: '1.0',
           totalKeys: Object.keys(storageData).length,
@@ -995,7 +1007,7 @@ export default function SettingsView({
         localStorage.setItem('mbc_last_local_write', new Date().toISOString());
         localStorage.setItem('planner_last_restore_at', new Date().toISOString());
         addXp(30);
-        alert(`✅ Backup restaurado com sucesso!\n\n${keysRestored} blocos de dados carregados. O Planner será recarregado agora.`);
+        alert(`✅ Backup restaurado com sucesso!\n\n${keysRestored} blocos de dados carregados. O Life Organizer será recarregado agora.`);
         window.location.reload();
       } catch (err) {
         alert('Erro ao carregar o arquivo de backup. Certifique-se de escolher um arquivo .json de backup válido.');
@@ -1126,7 +1138,7 @@ export default function SettingsView({
     {
       id: 'exibicao',
       title: 'Acessibilidade, exibição e PWA',
-      desc: 'Gerencie tela cheia, navbar mobile (fixa ou flexível), animações e exibição geral do Planner.',
+      desc: 'Gerencie tela cheia, navbar mobile (fixa ou flexível), animações e exibição geral do Life Organizer.',
       icon: Maximize,
       screen: 'exibicao' as SettingsScreen
     }
@@ -1710,7 +1722,7 @@ export default function SettingsView({
             <div className="flex items-center gap-3 p-4 bg-red-950/20 border border-red-900/30 rounded-2xl">
               <AlertTriangle className="h-5 w-5 text-red-500 shrink-0" />
               <span className="text-[11px] text-zinc-300 font-mono leading-relaxed">
-                Atenção: Ao desativar sua conta, seu acesso ao Planner será congelado. Todo o seu progresso, hábitos e dados serão mantidos intactos na nuvem para quando você retornar.
+                Atenção: Ao desativar sua conta, seu acesso ao Life Organizer será congelado. Todo o seu progresso, hábitos e dados serão mantidos intactos na nuvem para quando você retornar.
               </span>
             </div>
 
@@ -1895,7 +1907,7 @@ export default function SettingsView({
                     <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">PIN / TELA DE BLOQUEIO</span>
                   </h4>
                   <p className="text-[10px] text-zinc-500 font-sans mt-0.5">
-                    Configure uma <strong className="text-zinc-300">Senha de Bloqueio do App</strong> para trancar a tela do Planner quando estiver inativo.
+                    Configure uma <strong className="text-zinc-300">Senha de Bloqueio do App</strong> para trancar a tela do Life Organizer quando estiver inativo.
                   </p>
                 </div>
               </div>
@@ -2981,7 +2993,7 @@ export default function SettingsView({
             <div className="p-4 bg-zinc-950 border border-zinc-900 rounded-2xl flex items-center justify-between">
               <div className="space-y-0.5 flex-1 pr-4">
                 <h4 className="text-xs font-bold text-zinc-200">Tela cheia automática</h4>
-                <p className="text-[10px] text-zinc-500 font-mono leading-normal">Habilitar tela cheia automaticamente nas interações com o Planner.</p>
+                <p className="text-[10px] text-zinc-500 font-mono leading-normal">Habilitar tela cheia automaticamente nas interações com o Life Organizer.</p>
               </div>
               <button
                 type="button"

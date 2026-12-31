@@ -1,3 +1,4 @@
+import { apiFetch } from './utils/apiUrl';
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { 
   Menu, 
@@ -503,7 +504,7 @@ export default function App() {
   // Execute an automated prompt (by scheduler or manually)
   const executeAutomatedPrompt = async (schedule: AutoPromptSchedule) => {
     try {
-      const res = await fetch('/api/agent/prompt', {
+      const res = await apiFetch('/api/agent/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: schedule.prompt })
@@ -2432,7 +2433,7 @@ export default function App() {
         try {
           const timeMin = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).toISOString();
           const timeMax = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).toISOString();
-          const res = await fetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
+          const res = await apiFetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
             headers: { Authorization: `Bearer ${googleToken}` }
           });
           if (res.ok) {

@@ -6,6 +6,9 @@
  *    of the target day.
  */
 
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+
 const STORAGE_KEY_MAP = 'mbc_last_access_by_date';
 const STORAGE_SLEEP_MAP = 'mbc_sleep_tracker_map';
 
@@ -23,6 +26,17 @@ function formatLocalDate(d: Date): string {
 function formatLocalTime(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Adds minutes to a HH:mm time, wrapping around midnight. */
+export function addMinutesToTime(time: string, minutes: number): string {
+  const [hStr, mStr] = time.split(':');
+  const h = parseInt(hStr, 10);
+  const m = parseInt(mStr, 10);
+  if (isNaN(h) || isNaN(m)) return time;
+  const total = ((h * 60 + m + minutes) % (24 * 60) + 24 * 60) % (24 * 60);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
 }
 
 export function recordUserAccess(): void {
@@ -92,8 +106,9 @@ export function recordUserAccess(): void {
 /**
  * Returns the automatically inferred bedtime ("deitou ontem") for targetDateStr:
  * Considers user activity from 18:00 of the previous day until 03:00 (dawn) of targetDateStr.
- * If targetDateStr had activity during dawn (< 03:00), that latest dawn access is returned.
- * Otherwise, the latest activity from yesterday after 18:00 is returned.
+ * The returned time is the last recorded access (leave time) + 15 minutes.
+ * If targetDateStr had activity during dawn (< 03:00), that latest dawn access is used.
+ * Otherwise, the latest activity from yesterday after 18:00 is used.
  */
 export function getAutoBedTimeForDate(targetDateStr?: string): string | null {
   if (typeof window === 'undefined') return null;
@@ -119,7 +134,7 @@ export function getAutoBedTimeForDate(targetDateStr?: string): string | null {
     if (directDawn && directDawn.includes(':')) {
       const [hStr] = directDawn.split(':');
       const h = parseInt(hStr, 10);
-      if (h < 3) return directDawn;
+      if (h < 3) return addMinutesToTime(directDawn, 15);
     }
 
     // 2. Second priority: Check if user accessed the app yesterday evening (18:00 - 23:59)
@@ -128,7 +143,7 @@ export function getAutoBedTimeForDate(targetDateStr?: string): string | null {
     if (directNight && directNight.includes(':')) {
       const [hStr] = directNight.split(':');
       const h = parseInt(hStr, 10);
-      if (h >= 18) return directNight;
+      if (h >= 18) return addMinutesToTime(directNight, 15);
     }
 
     // 3. Fallback: Check consolidated sleep map
@@ -138,12 +153,12 @@ export function getAutoBedTimeForDate(targetDateStr?: string): string | null {
       // Dawn of target day
       if (sleepMap[todayStr]?.lastDawn) {
         const [hStr] = sleepMap[todayStr].lastDawn!.split(':');
-        if (parseInt(hStr, 10) < 3) return sleepMap[todayStr].lastDawn!;
+        if (parseInt(hStr, 10) < 3) return addMinutesToTime(sleepMap[todayStr].lastDawn!, 15);
       }
       // Night of yesterday
       if (sleepMap[yesterdayStr]?.lastNight) {
         const [hStr] = sleepMap[yesterdayStr].lastNight!.split(':');
-        if (parseInt(hStr, 10) >= 18) return sleepMap[yesterdayStr].lastNight!;
+        if (parseInt(hStr, 10) >= 18) return addMinutesToTime(sleepMap[yesterdayStr].lastNight!, 15);
       }
     }
 
@@ -154,7 +169,7 @@ export function getAutoBedTimeForDate(targetDateStr?: string): string | null {
       const legacyTime = legacyMap[yesterdayStr];
       if (legacyTime && legacyTime.includes(':')) {
         const [hStr] = legacyTime.split(':');
-        if (parseInt(hStr, 10) >= 18) return legacyTime;
+        if (parseInt(hStr, 10) >= 18) return addMinutesToTime(legacyTime, 15);
       }
     }
   } catch (e) {
@@ -247,11 +262,19 @@ export function initUserActivityTracker(): void {
 
   window.addEventListener('pointerdown', handleActivity, { passive: true });
   window.addEventListener('keydown', handleActivity, { passive: true });
+
+  // Record the exact time the user leaves the site or sends the app to background.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      recordUserAccess();
-    }
+    recordUserAccess();
   });
+  window.addEventListener('pagehide', recordUserAccess);
+  window.addEventListener('beforeunload', recordUserAccess);
+
+  if (Capacitor.isNativePlatform()) {
+    CapacitorApp.addListener('appStateChange', () => {
+      recordUserAccess();
+    }).catch(() => {});
+  }
 
   // Keep alive interval while active tab
   setInterval(() => {

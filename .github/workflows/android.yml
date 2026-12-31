@@ -221,7 +221,7 @@ jobs:
           fs.writeFileSync('release-artifacts/version.json', JSON.stringify(meta, null, 2));
           const marker = `<!-- PLANNER_UPDATE_JSON\n${JSON.stringify(meta)}\n-->`;
           const body = [
-            `## Planner Android APK — build ${meta.versionCode}`,
+            `## Life Organizer Android APK — build ${meta.versionCode}`,
             '',
             `- Versão: \`${meta.versionName}\``,
             `- Branch: \`${meta.branch}\``,
@@ -285,7 +285,7 @@ jobs:
         uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
         with:
           tag_name: android-latest
-          name: Planner Android APK — build ${{ steps.version.outputs.code }} (${{ steps.version.outputs.name }})
+          name: Life Organizer Android APK — build ${{ steps.version.outputs.code }} (${{ steps.version.outputs.name }})
           body_path: release-body.md
           files: |
             release-artifacts/planner-latest.apk

@@ -216,6 +216,26 @@ public class AppUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        final String url = call.getString("url");
+        if (url == null || url.trim().isEmpty()) {
+            call.reject("URL ausente.");
+            return;
+        }
+        final Context context = getContext();
+        getBridge().executeOnMainThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(intent);
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Não foi possível abrir o navegador.", e);
+            }
+        });
+    }
+
+    @PluginMethod
     public void openInstallPermissionSettings(PluginCall call) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             final Context context = getContext();
@@ -348,7 +368,7 @@ public class AppUpdaterPlugin extends Plugin {
                     Intent send = new Intent(Intent.ACTION_SEND);
                     send.setType("application/json");
                     send.putExtra(Intent.EXTRA_STREAM, uri);
-                    send.putExtra(Intent.EXTRA_SUBJECT, "Backup do Planner");
+                    send.putExtra(Intent.EXTRA_SUBJECT, "Backup do Life Organizer");
                     send.putExtra(Intent.EXTRA_TITLE, finalName);
                     send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     Intent chooser = Intent.createChooser(send, "Salvar ou compartilhar backup");
@@ -406,7 +426,7 @@ public class AppUpdaterPlugin extends Plugin {
 
             boolean wifiOnly = Boolean.TRUE.equals(call.getBoolean("wifiOnly", false));
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url.trim()));
-            request.setTitle("Atualização do Planner");
+            request.setTitle("Atualização do Life Organizer");
             request.setDescription("Baixando a nova versão do aplicativo...");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             File externalFiles = context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);

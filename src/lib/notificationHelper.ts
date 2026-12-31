@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiUrl';
 // System Notification & Background Alarm Manager for Life Organizer PWA + native Android app
 import { buildAllAlarms } from './alarmBuilder';
 import { debouncedSyncAlarms, immediateCancelAlarm } from './alarmSync';
@@ -35,7 +36,7 @@ export async function sendSystemNotification(
   title: string,
   options?: NotificationOptions & { body?: string; tag?: string }
 ): Promise<boolean> {
-  const resolvedTitle = title.startsWith('Planner') ? title : `Planner • ${title}`;
+  const resolvedTitle = title.startsWith('Life Organizer') ? title : `Life Organizer • ${title}`;
 
   if (nativePlatformCheck()) {
     return sendNativeImmediateNotification(resolvedTitle, options?.body, {
@@ -176,9 +177,9 @@ export async function syncAlarmsToServiceWorker(payload: {
             localStorage.setItem('mbc_native_notifications_scheduled', String(nativeAlarms.length));
           }
         })
-        .catch((err) => console.warn('[Planner Native] Alarm scheduling warning:', err));
+        .catch((err) => console.warn('[Life Organizer Native] Alarm scheduling warning:', err));
     } catch (err) {
-      console.warn('[Planner Native] Alarm build warning:', err);
+      console.warn('[Life Organizer Native] Alarm build warning:', err);
     }
     return;
   }
@@ -392,7 +393,7 @@ export async function registerWebPushSubscription(syncKey?: string): Promise<Pus
   try {
     const registration = await navigator.serviceWorker.ready;
 
-    const vapidRes = await fetch('/api/push/vapid-public-key');
+    const vapidRes = await apiFetch('/api/push/vapid-public-key');
     if (!vapidRes.ok) return null;
     const { publicKey } = await vapidRes.json();
     if (!publicKey) return null;
@@ -407,7 +408,7 @@ export async function registerWebPushSubscription(syncKey?: string): Promise<Pus
     }
 
     if (subscription) {
-      await fetch('/api/push/subscribe', {
+      await apiFetch('/api/push/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

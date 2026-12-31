@@ -480,7 +480,7 @@ export function buildAllAlarms(
       alarms.push({
         id: 'myday-daily',
         fireAt,
-        title: 'Meu Dia • Planner',
+        title: 'Meu Dia • Life Organizer',
         body: 'Hora de registrar suas reflexões do dia, checklist, orações e hábitos!',
         kind: 'myday',
         url: '/#meu-dia',
@@ -501,7 +501,7 @@ export function buildAllAlarms(
       alarms.push({
         id: 'review-weekly',
         fireAt: weeklyFireAt,
-        title: 'Revisão Semanal • Planner',
+        title: 'Revisão Semanal • Life Organizer',
         body: 'Fechamento de ciclo semanal! Revise seus objetivos e planeje a próxima semana.',
         kind: 'review',
         url: '/#revisoes?openReview=weekly',
@@ -523,7 +523,7 @@ export function buildAllAlarms(
       alarms.push({
         id: 'review-monthly',
         fireAt: monthlyFireAt,
-        title: 'Revisão Mensal • Planner',
+        title: 'Revisão Mensal • Life Organizer',
         body: 'Balanço do mês! Registre suas conquistas, aprendizados e renove suas metas.',
         kind: 'review',
         url: '/#revisoes?openReview=monthly',

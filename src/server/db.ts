@@ -4,10 +4,15 @@ import crypto from "crypto";
 import webpush from "web-push";
 
 // Persistent Data Directory
-const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
+// On Vercel serverless the project directory is read-only; /tmp is writable.
+const DATA_DIR = process.env.DATA_DIR || (process.env.VERCEL ? path.join("/tmp", "data") : path.join(process.cwd(), "data"));
 
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+try {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+} catch (err) {
+  console.error("[Web Push DB] Could not create data directory:", err);
 }
 
 // -------------------------------------------------------------

@@ -66,7 +66,7 @@ export const AppUpdateBanner: React.FC = () => {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs font-bold text-white">
-                  {update.phase === 'downloading' && 'Baixando atualização do Planner'}
+                  {update.phase === 'downloading' && 'Baixando atualização do Life Organizer'}
                   {update.phase === 'available' && 'Nova versão disponível'}
                   {update.phase === 'ready' && 'Atualização pronta para instalar'}
                   {update.phase === 'permission-required' && 'Permissão necessária para instalar'}
@@ -116,7 +116,7 @@ export const AppUpdateBanner: React.FC = () => {
 
             {update.phase === 'permission-required' && (
               <p className="text-[11px] text-zinc-400 mt-1.5 leading-relaxed">
-                Nas configurações do Android, ative "Instalar apps desconhecidos" para o Planner. Depois volte e toque em "Já permiti".
+                Nas configurações do Android, ative "Instalar apps desconhecidos" para o Life Organizer. Depois volte e toque em "Já permiti".
               </p>
             )}
 
