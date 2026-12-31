@@ -4568,7 +4568,7 @@ export default function SettingsView({
                                 setShowConnectDeviceModal(false);
                               }, 2000);
                             } else {
-                              setManualCodeFeedback({ type: 'error', message: authRes.message });
+                              setManualCodeFeedback({ type: 'error', message: `${authRes.message} (Dica: para parear entre dispositivos, configure o Supabase em Configurações > Sincronização.)` });
                             }
                           } catch (err: any) {
                             setManualCodeFeedback({ type: 'error', message: err?.message || 'Erro ao conectar aparelho.' });

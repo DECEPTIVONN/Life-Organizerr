@@ -17,7 +17,7 @@ import { motion, AnimatePresence } from 'motion/react';
 // Subcomponents
 import Sidebar from './components/Sidebar';
 import AppLoadingScreen from './components/AppLoadingScreen';
-import { AuthUser } from './lib/auth';
+import { AuthUser, authorizeQrLoginSession } from './lib/auth';
 import { syncAndRegisterCurrentDevice } from './lib/devices';
 import { THEME_PRESETS, applyThemeColor } from './utils/themeColors';
 import { getValidGoogleAccessToken, clearGoogleOAuthSession } from './utils/googleToken';
@@ -1943,6 +1943,28 @@ export default function App() {
     return localStorage.getItem('mbc_sync_key') || 'USUARIO_UNICO';
   });
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+
+  // Detect ?qr_session= in URL (scanned QR code) and authorize it with the logged-in user
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qrSessionId = params.get('qr_session');
+      if (!qrSessionId) return;
+      if (!currentUser) {
+        // keep the param so it can be handled after login
+        return;
+      }
+      authorizeQrLoginSession(qrSessionId, currentUser).then((res) => {
+        if (res.ok) {
+          // clean URL
+          window.history.replaceState({}, '', window.location.pathname);
+          alert('Aparelho autorizado com sucesso!');
+        } else {
+          console.warn('QR authorize failed:', res.message);
+        }
+      }).catch((e) => console.warn('QR authorize error:', e));
+    } catch (e) {}
+  }, [currentUser]);
   const [isInitialLoadComplete, setIsInitialLoadComplete] = useState(false);
   const isInitialLoadCompleteRef = useRef(false);
   const [showSyncToast, setShowSyncToast] = useState(false);
