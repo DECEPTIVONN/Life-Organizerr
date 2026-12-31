@@ -578,7 +578,7 @@ function DashboardView({
     };
   }, [xpTotal]);
 
-  // Os 6 Pilares do Planner (REAL DATA LINKED)
+  // Os 6 Pilares do Life Organizer (REAL DATA LINKED)
   const pilares = useMemo(() => [
     {
       id: 'checklist',
@@ -2036,7 +2036,7 @@ function DashboardView({
       {/* Os 6 Pilares Section */}
       <div id="section-6-pilares" className="space-y-4">
         <h2 className="text-lg font-bold text-white tracking-wider flex items-center gap-2 uppercase">
-          <Compass className="h-4 w-4 text-orange-500 animate-spin-slow" /> Os 6 Pilares do Planner Integrado
+          <Compass className="h-4 w-4 text-orange-500 animate-spin-slow" /> Os 6 Pilares do Life Organizer Integrado
         </h2>
         
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

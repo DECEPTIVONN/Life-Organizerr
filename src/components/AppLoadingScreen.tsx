@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Cloud, CheckCircle2, RefreshCw, AlertCircle } from 'lucide-react';
+import defaultLoadingHorizontal from '../assets/images/1271888.jpg';
+import defaultLoadingVertical from '../assets/images/classical_light_engraving_1784335041654.jpg';
 
 interface AppLoadingScreenProps {
   userName?: string;
@@ -68,8 +70,8 @@ export default function AppLoadingScreen({
 
   // Determine active background image based on format/orientation
   const activeBgImage = isPortrait
-    ? (loadingScreenVerticalImage || loadingScreenHorizontalImage || '/src/assets/images/classical_light_engraving_1784335041654.jpg')
-    : (loadingScreenHorizontalImage || loadingScreenVerticalImage || '/src/assets/images/1271888.jpg');
+    ? (loadingScreenVerticalImage || loadingScreenHorizontalImage || defaultLoadingVertical)
+    : (loadingScreenHorizontalImage || loadingScreenVerticalImage || defaultLoadingHorizontal);
 
   return (
     <motion.div

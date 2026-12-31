@@ -209,7 +209,7 @@ export const StreakHubModal: React.FC<StreakHubModalProps> = ({
     const shareText = `🔥 OFENSIVA DIÁRIA: ${data.masterStreak} Dias Seguidos!\n` +
       `⚡ Nível: ${flameTier.tier} (${flameTier.multiplier})\n` +
       `🏆 Maior Recorde: ${data.bestMasterStreak} Dias\n` +
-      `📍 Organizado com o Planner Pessoal & Foco Central. Mantenha a constância! 💪`;
+      `📍 Organizado com o Life Organizer Pessoal & Foco Central. Mantenha a constância! 💪`;
 
     navigator.clipboard.writeText(shareText);
     setCopiedText(true);

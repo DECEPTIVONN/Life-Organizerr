@@ -1,3 +1,4 @@
+import { apiFetch, isNativeApp } from '../utils/apiUrl';
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { motion, AnimatePresence } from 'motion/react';
@@ -37,6 +38,7 @@ import {
   AuthUser 
 } from '../lib/auth';
 import { saveGoogleOAuthTokens } from '../utils/googleToken';
+import { startNativeGoogleOAuth } from '../utils/googleOAuth';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -238,8 +240,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     setLoading(true);
 
     try {
+      if (isNativeApp()) {
+        const { tokens, profile } = await startNativeGoogleOAuth('calendar');
+        saveGoogleOAuthTokens(tokens, profile);
+
+        const localKey = localStorage.getItem('mbc_sync_key');
+        const validLocalKey = (localKey && localKey !== 'USUARIO_UNICO' && localKey.trim()) ? localKey.trim() : undefined;
+        const keyToLink = (typeof overrideLinkKey === 'string' && overrideLinkKey.trim())
+          ? overrideLinkKey.trim()
+          : (linkSyncKeyInput.trim() || validLocalKey);
+
+        const loginRes = await loginWithGoogleProfile(
+          {
+            email: profile.email,
+            name: profile.name,
+            picture: profile.picture
+          },
+          keyToLink
+        );
+
+        if (loginRes.ok && loginRes.user) {
+          onSuccess(loginRes.user, rememberMe);
+        } else {
+          setErrorMsg(loginRes.message || 'Erro ao autenticar com Google.');
+        }
+        setLoading(false);
+        return;
+      }
+
       const redirectUri = `${window.location.origin}/auth/callback`;
-      const res = await fetch(`/api/auth/google/url?redirect_uri=${encodeURIComponent(redirectUri)}&scope=calendar`);
+      const res = await apiFetch(`/api/auth/google/url?redirect_uri=${encodeURIComponent(redirectUri)}&scope=calendar`);
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {

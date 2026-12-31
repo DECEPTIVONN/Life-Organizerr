@@ -260,6 +260,8 @@ export interface QuickReminder {
   pomodoroTotalCycles?: number;
   pomodoroPhaseEndTimestamp?: number;
   pomodoroPhaseRemainingSeconds?: number;
+  // Precomputed focus/break timeline so the app can schedule every phase while closed.
+  pomodoroPhasePlan?: { phase: 'focus' | 'break'; start: number; end: number; cycle: number }[];
 }
 
 export interface PortfolioAsset {

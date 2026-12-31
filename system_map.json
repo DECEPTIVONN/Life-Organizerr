@@ -1,0 +1,133 @@
+{
+  "project": "Life Organizer",
+  "version": "1.1.0",
+  "updatedAt": "2026-12-31",
+  "targets": {
+    "web": {
+      "entry": "index.html",
+      "runtime": "React 19 + Vite 6 + TypeScript",
+      "server": "server.ts (Express) + api/index.ts",
+      "build": "npm run build",
+      "dev": "npm run dev (port 3000)",
+      "pwa": {
+        "manifest": "public/manifest.json",
+        "serviceWorker": "public/sw.js",
+        "notifications": "Web Push VAPID via src/lib/alarmSync.ts + src/lib/notificationHelper.ts"
+      }
+    },
+    "android": {
+      "framework": "Capacitor 8 (@capacitor/core, @capacitor/android, @capacitor/cli)",
+      "appId": "com.plannerextraordinario.app",
+      "appName": "Life Organizer",
+      "webDir": "dist",
+      "project": "android/",
+      "mainActivity": "android/app/src/main/java/com/plannerextraordinario/app/MainActivity.java",
+      "customPlugins": [
+        {
+          "name": "AppUpdater",
+          "class": "android/app/src/main/java/com/plannerextraordinario/app/AppUpdaterPlugin.java",
+          "methods": [
+            "getAppInfo",
+            "canInstallPackages",
+            "openInstallPermissionSettings",
+            "downloadApk",
+            "getDownloadStatus",
+            "installApk"
+          ]
+        }
+      ],
+      "capacitorPlugins": [
+        "@capacitor/app",
+        "@capacitor/local-notifications"
+      ],
+      "permissions": [
+        "INTERNET",
+        "VIBRATE",
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "WAKE_LOCK",
+        "SCHEDULE_EXACT_ALARM",
+        "REQUEST_INSTALL_PACKAGES"
+      ],
+      "signing": {
+        "keystore": "android/app/planner-release.keystore",
+        "storeType": "PKCS12",
+        "alias": "planner",
+        "passwordEnv": ["PLANNER_KEYSTORE_PASSWORD", "PLANNER_KEY_ALIAS", "PLANNER_KEY_PASSWORD"],
+        "defaultPassword": "planner-update-key"
+      }
+    }
+  },
+  "modules": {
+    "src/App.tsx": "Estado global, sincronização, navegação, agendamento de alarmes (efeito principal) e integração de notificações nativas e atualizações",
+    "src/lib/alarmBuilder.ts": "Fonte única de alarmes: reminders, dailyTasks, routine, gridRoutine, notes, calendarNotes, dailySpace, weekly/monthly review. Exporta computeNextFireAt, computeNextWorkdayFireAt, computeNextMonthlyOccurrence",
+    "src/lib/nativeNotifications.ts": "Agendador nativo via @capacitor/local-notifications (canais, recorrências, boot restore, navegação por toque, testes)",
+    "src/lib/notificationHelper.ts": "Camada unificada: web usa Service Worker + Web Push; Android usa nativeNotifications",
+    "src/lib/alarmSync.ts": "Web Push: assinatura VAPID, sincronização com /api/push, diagnóstico",
+    "src/lib/appUpdater.ts": "Atualização automática Android: consulta release android-latest no GitHub, download via DownloadManager, instalação via FileProvider",
+    "src/components/NotificationSettings.tsx": "UI de notificações (web e nativa Android)",
+    "src/components/AppUpdateBanner.tsx": "Aviso global de progresso/instalação de atualização",
+    "src/components/AppUpdateCard.tsx": "Cartão de atualizações em Configurações",
+    "src/server/db.ts": "Persistência de assinaturas/alarmes Web Push no servidor",
+    "src/server/scheduler.ts": "Loop do servidor que dispara Web Push",
+    "api/push.ts": "Endpoints de Web Push",
+    "public/sw.js": "Service Worker: cache offline, notificações e push (web)"
+  },
+  "alarmPipeline": {
+    "producer": "src/lib/alarmBuilder.ts#buildAllAlarms",
+    "contract": {
+      "id": "string",
+      "fireAt": "epoch ms UTC",
+      "title": "string",
+      "body": "string?",
+      "kind": "task|routine|pomodoro|timer|reminder|calendar|note|myday|review",
+      "url": "rota de destino ao tocar",
+      "tag": "string",
+      "recurrence": "JSON string? ({freq: daily|weekly|workdays|monthly|monthly-review, time, byDay?, dayOfMonth?, timingType?})"
+    },
+    "webConsumer": "notificationHelper#syncAlarmsToServiceWorker -> alarmSync#debouncedSyncAlarms -> /api/push/sync-alarms",
+    "nativeConsumer": "notificationHelper#syncAlarmsToServiceWorker -> nativeNotifications#scheduleNativeAlarms -> AlarmManager"
+  },
+  "updatePipeline": {
+    "workflow": ".github/workflows/android.yml",
+    "trigger": "push em qualquer branch, tags v*, workflow_dispatch",
+    "versioning": {
+      "versionCode": "1000 + github.run_number",
+      "versionName": "<package.json version>.<github.run_number>"
+    },
+    "release": {
+      "tag": "android-latest",
+      "assets": ["planner-latest.apk", "version.json"],
+      "metadataInBody": "<!-- PLANNER_UPDATE_JSON {versionCode, versionName, apkUrl, commit, branch, builtAt, notes} -->",
+      "apiUrl": "https://api.github.com/repos/DECEPTIVONN/Life-Organizerr/releases/tags/android-latest",
+      "apkUrl": "https://github.com/DECEPTIVONN/Life-Organizerr/releases/download/android-latest/planner-latest.apk"
+    },
+    "client": {
+      "check": "src/lib/appUpdater.ts#checkForUpdate",
+      "download": "AppUpdater.downloadApk -> Android DownloadManager",
+      "install": "AppUpdater.installApk -> FileProvider + Intent ACTION_VIEW (application/vnd.android.package-archive)",
+      "autoTriggers": ["app launch (2.5s)", "app resume", "every 6 hours", "manual button in Settings"]
+    }
+  },
+  "storage": {
+    "local": "localStorage (chaves mbc_*) + IndexedDB (fila offline e snapshot)",
+    "server": "SQLite/arquivo em src/server/db.ts para Web Push",
+    "androidUpdates": "filesDir/updates/planner-update-<versionCode>.apk"
+  },
+  "ci": {
+    "node": "22",
+    "java": "21",
+    "androidCompileSdk": 36,
+    "gradle": "8.14.3 (wrapper)",
+    "agp": "8.13.0",
+    "steps": [
+      "npm ci",
+      "npm run build",
+      "npx cap sync android",
+      "./gradlew assembleRelease",
+      "upload-artifact",
+      "softprops/action-gh-release (tag android-latest)"
+    ]
+  },
+  "docs": ["README.md", "DESIGN.md", "CHANGELOG.md", "Notificações.md", "STANDALONE_OFFLINE_SYNC_GUIDE.md", "TRANSITION_GUIDE.md"]
+}

@@ -1,3 +1,4 @@
+import { apiFetch, isNativeApp } from '../utils/apiUrl';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Calendar, 
@@ -70,6 +71,7 @@ import {
 } from '../utils/reviewReminderUtils';
 import { CalendarNote, DailyTask, SubTask, MonthlyReview, BookTracker, BibleTracker, RoutineItem, WeeklyReview, FutureEvent, YearlyBook } from '../types';
 import { saveGoogleOAuthTokens, clearGoogleOAuthSession, refreshGoogleAccessToken, getValidGoogleAccessToken } from '../utils/googleToken';
+import { startNativeGoogleOAuth } from '../utils/googleOAuth';
 import { handleAutoListKeyDown, formatTimeInput, moveCursorToEnd } from '../utils/listUtils';
 import { calculateReadingInterval, syncBookWithYearlyBooks } from '../utils/bookUtils';
 import { getDeletedTaskIdsForDate, addDeletedTaskIdForDate } from '../utils/taskStorage';
@@ -570,7 +572,7 @@ export default function CalendarView({
             body.start = { dateTime: `${quickEventDate}T${quickEventStartTime}:00`, timeZone: userTimeZone };
             body.end = { dateTime: `${quickEventDate}T${quickEventEndTime}:00`, timeZone: userTimeZone };
           }
-          await fetch('/api/calendar/events', {
+          await apiFetch('/api/calendar/events', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${googleToken}`,
@@ -1315,7 +1317,7 @@ export default function CalendarView({
         body.end = { dateTime: `${selectedDateStr}T${googleEventEndTime}:00`, timeZone: userTimeZone };
       }
 
-      let response = await fetch('/api/calendar/events', {
+      let response = await apiFetch('/api/calendar/events', {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${tok}`,
@@ -1329,7 +1331,7 @@ export default function CalendarView({
         if (newToken) {
           tok = newToken;
           setGoogleToken(newToken);
-          response = await fetch('/api/calendar/events', {
+          response = await apiFetch('/api/calendar/events', {
             method: 'POST',
             headers: {
               'Authorization': `Bearer ${newToken}`,
@@ -1384,7 +1386,7 @@ export default function CalendarView({
         body.end = { dateTime: `${selectedDateStr}T${googleEventEndTime}:00`, timeZone: userTimeZone };
       }
 
-      let response = await fetch(`/api/calendar/events/${editingGoogleEventId}`, {
+      let response = await apiFetch(`/api/calendar/events/${editingGoogleEventId}`, {
         method: 'PUT',
         headers: {
           'Authorization': `Bearer ${tok}`,
@@ -1398,7 +1400,7 @@ export default function CalendarView({
         if (newToken) {
           tok = newToken;
           setGoogleToken(newToken);
-          response = await fetch(`/api/calendar/events/${editingGoogleEventId}`, {
+          response = await apiFetch(`/api/calendar/events/${editingGoogleEventId}`, {
             method: 'PUT',
             headers: {
               'Authorization': `Bearer ${newToken}`,
@@ -1438,7 +1440,7 @@ export default function CalendarView({
 
     setIsLoadingEvents(true);
     try {
-      let response = await fetch(`/api/calendar/events/${eventId}`, {
+      let response = await apiFetch(`/api/calendar/events/${eventId}`, {
         method: 'DELETE',
         headers: {
           'Authorization': `Bearer ${tok}`
@@ -1450,7 +1452,7 @@ export default function CalendarView({
         if (newToken) {
           tok = newToken;
           setGoogleToken(newToken);
-          response = await fetch(`/api/calendar/events/${eventId}`, {
+          response = await apiFetch(`/api/calendar/events/${eventId}`, {
             method: 'DELETE',
             headers: {
               'Authorization': `Bearer ${newToken}`
@@ -1486,7 +1488,7 @@ export default function CalendarView({
       const timeMin = startOfView.toISOString();
       const timeMax = endOfView.toISOString();
 
-      let response = await fetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
+      let response = await apiFetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
         headers: {
           'Authorization': `Bearer ${tok}`
         }
@@ -1497,7 +1499,7 @@ export default function CalendarView({
         if (newToken) {
           tok = newToken;
           setGoogleToken(newToken);
-          response = await fetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
+          response = await apiFetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
             headers: {
               'Authorization': `Bearer ${newToken}`
             }
@@ -1542,9 +1544,19 @@ export default function CalendarView({
   }, [currentDate, googleToken, viewMode]);
 
   const handleGoogleLogin = async () => {
+    if (isNativeApp()) {
+      try {
+        const { tokens, profile } = await startNativeGoogleOAuth('calendar');
+        saveGoogleOAuthTokens(tokens, profile);
+        window.postMessage({ type: 'GOOGLE_OAUTH_SUCCESS', tokens, profile }, window.location.origin);
+      } catch (err: any) {
+        alert('Erro ao conectar ao Google Agenda: ' + (err?.message || 'Falha de rede.'));
+      }
+      return;
+    }
     try {
       const redirectUri = `${window.location.origin}/auth/callback`;
-      const response = await fetch(`/api/auth/google/url?redirect_uri=${encodeURIComponent(redirectUri)}&scope=calendar`);
+      const response = await apiFetch(`/api/auth/google/url?redirect_uri=${encodeURIComponent(redirectUri)}&scope=calendar`);
       const data = await response.json().catch(() => ({}));
       
       if (!response.ok) {
@@ -1683,7 +1695,7 @@ export default function CalendarView({
     try {
       const todayStr = getTodayDateStr();
       const timeMin = new Date().toISOString();
-      let response = await fetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}`, {
+      let response = await apiFetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}`, {
         headers: { Authorization: `Bearer ${tok}` }
       });
 
@@ -1692,7 +1704,7 @@ export default function CalendarView({
         if (newToken) {
           tok = newToken;
           setGoogleToken(newToken);
-          response = await fetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}`, {
+          response = await apiFetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}`, {
             headers: { Authorization: `Bearer ${newToken}` }
           });
         }

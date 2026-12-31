@@ -1,5 +1,39 @@
 @import "tailwindcss";
 
+/* ====================================
+   SAFE AREAS / EDGE-TO-EDGE (Android 15+)
+   Capacitor SystemBars injects the --safe-area-inset-* variables on Android.
+   ==================================== */
+:root {
+  --planner-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --planner-safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --planner-safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+  --planner-safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+}
+
+.app-safe-main {
+  padding-top: calc(4rem + var(--planner-safe-top)) !important;
+  padding-bottom: calc(7rem + var(--planner-safe-bottom)) !important;
+}
+
+@media (max-width: 1023px) {
+  .app-safe-main {
+    padding-left: var(--planner-safe-left) !important;
+    padding-right: var(--planner-safe-right) !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-safe-main {
+    padding-top: calc(2rem + var(--planner-safe-top)) !important;
+    padding-bottom: calc(2rem + var(--planner-safe-bottom)) !important;
+  }
+}
+
+html, body {
+  overscroll-behavior-y: none;
+}
+
 @theme {
   --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Outfit", "Space Grotesk", sans-serif;

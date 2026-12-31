@@ -1,0 +1,41 @@
+name: Feature request
+description: Sugira uma melhoria para o Planner
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema ou necessidade
+      description: O que hoje atrapalha ou falta no app?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Solução proposta
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Onde isso se aplica?
+      options:
+        - APK Android
+        - Web/PWA
+        - Ambos
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Confirmações
+      options:
+        - label: Pesquisei issues existentes e não encontrei uma igual.
+          required: true
+        - label: Não incluí dados sensíveis nem secrets neste pedido.
+          required: true

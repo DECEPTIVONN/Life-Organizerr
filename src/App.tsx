@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { apiFetch } from './utils/apiUrl';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { 
   Menu, 
   X, 
@@ -24,28 +25,28 @@ import { type LifeSummaryState, defaultState, mergeWithDefaults } from './utils/
 import { DynamicNotch, NotchNotification } from './components/DynamicNotch';
 import { AutoPromptSchedule, AgentConversation } from './types';
 
-// All primary views preloaded so that tab switching is 100% instant without loading states
+// First screen and shared shell are eager; secondary tabs are split into lazy chunks
+// so the Android WebView opens faster and uses less memory.
 import DashboardView from './components/DashboardView';
 import LockScreen from './components/LockScreen';
 import { AuthModal } from './components/AuthModal';
-import ChecklistView from './components/ChecklistView';
-import FinancesView from './components/FinancesView';
-import RoutineView from './components/RoutineView';
-import GoalsView from './components/GoalsView';
-import CalendarView from './components/CalendarView';
-import DocumentsView from './components/DocumentsView';
-import NotesView from './components/NotesView';
-import SettingsView from './components/SettingsView';
-import ProfileView from './components/ProfileView';
-import LifeSummaryView from './components/LifeSummaryView';
-import HabitsTrackerView from './components/HabitsTrackerView';
-import AnuaisView from './components/AnuaisView';
-import RemindersView from './components/RemindersView';
-import ProjetosView from './components/ProjetosView';
-import { AgentesView } from './components/AgentesView';
 import StreakHubModal from './components/StreakHubModal';
 import { LeagueRankingModal } from './components/LeagueRankingModal';
-import { LeagueRankingView } from './components/LeagueRankingView';
+
+const ChecklistView = lazy(() => import('./components/ChecklistView'));
+const FinancesView = lazy(() => import('./components/FinancesView'));
+const GoalsView = lazy(() => import('./components/GoalsView'));
+const CalendarView = lazy(() => import('./components/CalendarView'));
+const DocumentsView = lazy(() => import('./components/DocumentsView'));
+const NotesView = lazy(() => import('./components/NotesView'));
+const SettingsView = lazy(() => import('./components/SettingsView'));
+const ProfileView = lazy(() => import('./components/ProfileView'));
+const LifeSummaryView = lazy(() => import('./components/LifeSummaryView'));
+const AnuaisView = lazy(() => import('./components/AnuaisView'));
+const RemindersView = lazy(() => import('./components/RemindersView'));
+const ProjetosView = lazy(() => import('./components/ProjetosView'));
+const AgentesView = lazy(() => import('./components/AgentesView').then((m) => ({ default: m.AgentesView })));
+const LeagueRankingView = lazy(() => import('./components/LeagueRankingView').then((m) => ({ default: m.LeagueRankingView })));
 import { CinematicBackground, BackgroundAtmosphereMode, BackgroundAtmosphereIntensity } from './components/CinematicBackground';
 import { saveToSupabase, loadFromSupabase, loadMetadataFromSupabase, getSupabaseClient, subscribeToCrossTabSync } from './lib/supabase';
 import { getOrCreateDeviceId } from './lib/devices';
@@ -70,7 +71,12 @@ import {
   getWeekNumber
 } from './utils/reviewReminderUtils';
 import { normalizeCardIconName } from './utils/cardIconUtils';
-import { sendSystemNotification, syncAlarmsToServiceWorker } from './lib/notificationHelper';
+import { sendSystemNotification, syncAlarmsToServiceWorker, isNativePlatform } from './lib/notificationHelper';
+import { attachNativeNotificationNavigation, requestNativeNotificationPermission, getNativeNotificationStatus, isNativeAndroid } from './lib/nativeNotifications';
+import { initAutoUpdater } from './lib/appUpdater';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
+import { NativeHealthBanner } from './components/NativeHealthBanner';
+import { App as CapacitorApp } from '@capacitor/app';
 
 import { DEFAULT_VISION_BOARD_CARDS } from './utils/visionBoardDefaults';
 import type { BankAccount, CreditCardItem, DebtItem, BudgetLimit } from './components/FinancesView';
@@ -498,7 +504,7 @@ export default function App() {
   // Execute an automated prompt (by scheduler or manually)
   const executeAutomatedPrompt = async (schedule: AutoPromptSchedule) => {
     try {
-      const res = await fetch('/api/agent/prompt', {
+      const res = await apiFetch('/api/agent/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: schedule.prompt })
@@ -2099,10 +2105,183 @@ export default function App() {
     return () => clearInterval(heartbeatInterval);
   }, [userEmail, syncKey]);
 
+  // --- Native Android notification navigation & automatic APK update checks ---
+  useEffect(() => {
+    initAutoUpdater();
+    attachNativeNotificationNavigation().catch(() => {});
+
+    // Ask for notification permission once on first native launch so scheduled alarms can fire.
+    if (isNativePlatform()) {
+      const promptTimer = window.setTimeout(async () => {
+        try {
+          if (localStorage.getItem('planner_native_notif_prompted') === 'true') return;
+          localStorage.setItem('planner_native_notif_prompted', 'true');
+          const granted = await requestNativeNotificationPermission();
+          if (granted) {
+            window.dispatchEvent(new Event('planner:resync-alarms'));
+          }
+        } catch {}
+      }, 3000);
+      return () => window.clearTimeout(promptTimer);
+    }
+  }, []);
+
+  // Native notification quick actions ("Concluir" / "Adiar 10 min") and resume health checks
+  useEffect(() => {
+    const handleNotificationAction = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      if (detail.actionId !== 'complete') return;
+      try {
+        if (detail.kind === 'task' && detail.taskId) {
+          setDailyTasks(prev => prev.map(t => t.id === detail.taskId ? { ...t, completed: true } : t));
+        } else if (detail.kind === 'reminder' || detail.kind === 'pomodoro' || detail.kind === 'timer') {
+          const rawId = String(detail.alarmId || '');
+          const id = rawId.startsWith('reminder-') ? rawId.slice('reminder-'.length) : rawId;
+          if (id) {
+            setReminders(prev => prev.map(r => r.id === id ? { ...r, status: 'completed' as const } : r));
+          }
+        }
+        window.dispatchEvent(new Event('planner:resync-alarms'));
+      } catch (err) {
+        console.warn('[Planner] Notification action failed:', err);
+      }
+    };
+    window.addEventListener('planner:notification-action', handleNotificationAction);
+    return () => window.removeEventListener('planner:notification-action', handleNotificationAction);
+  }, []);
+
+  // On Android, re-check permissions/battery on every resume and reschedule alarms
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    let isMounted = true;
+    let handle: { remove: () => Promise<void> } | null = null;
+
+    const checkHealth = async () => {
+      try {
+        const status = await getNativeNotificationStatus();
+        if (!isMounted) return;
+        window.dispatchEvent(new CustomEvent('planner:native-health', { detail: status }));
+        if (status.permission === 'granted') {
+          window.dispatchEvent(new Event('planner:resync-alarms'));
+        }
+      } catch {}
+    };
+
+    checkHealth();
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) checkHealth();
+    })
+      .then((h) => { handle = h; })
+      .catch(() => {});
+
+    return () => {
+      isMounted = false;
+      if (handle) handle.remove().catch(() => {});
+    };
+  }, []);
+
+  // Android hardware back button: close the sidebar, return to dashboard, then minimize
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    CapacitorApp.addListener('backButton', () => {
+      if (sidebarOpen) {
+        setSidebarOpen(false);
+        return;
+      }
+      if (activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        return;
+      }
+      CapacitorApp.minimizeApp().catch(() => {});
+    })
+      .then((h) => { handle = h; })
+      .catch(() => {});
+    return () => {
+      if (handle) handle.remove().catch(() => {});
+    };
+  }, [sidebarOpen, activeTab]);
+
+  // Deep-link navigation when a native notification is tapped
+  useEffect(() => {
+    const handleNativeNavigate = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      const rawUrl: string = typeof detail.url === 'string' ? detail.url : '/';
+      if (!rawUrl) return;
+
+      try {
+        const parsed = new URL(rawUrl, 'https://localhost');
+        const hashPart = parsed.hash.replace(/^#/, '');
+        const [hashPath, hashQuery] = hashPart.split('?');
+        const params = new URLSearchParams(hashQuery || parsed.search.replace(/^\?/, ''));
+        const path = (hashPath && hashPath !== '/' ? hashPath : parsed.pathname) || '/';
+        const cleanPath = path.replace(/^\//, '').replace(/\/$/, '');
+
+        const openReview = params.get('openReview');
+        if (openReview === 'weekly' || openReview === 'monthly') {
+          const now = new Date();
+          setActiveTab('anuais');
+          if (openReview === 'weekly') {
+            setIsWeeklyReviewsOpen(true);
+            setTargetReviewRequest({
+              type: 'weekly',
+              year: now.getFullYear(),
+              weekNumber: getWeekNumber(now),
+              timestamp: Date.now()
+            });
+          } else {
+            const target = getTargetReviewMonthAndYear(getReviewRemindersSettings(), now);
+            setIsMonthlyReviewOpen(true);
+            setTargetReviewRequest({
+              type: 'monthly',
+              year: target.year,
+              month: target.month,
+              timestamp: Date.now()
+            });
+          }
+          return;
+        }
+
+        switch (cleanPath) {
+          case 'checklist':
+            setActiveTab('checklist');
+            break;
+          case 'rotina':
+            setChecklistActiveTab('rotina');
+            setActiveTab('rotina');
+            break;
+          case 'notas':
+            setActiveTab('notas');
+            break;
+          case 'agenda':
+            setActiveTab('calendario');
+            break;
+          case 'lembretes':
+            setActiveTab('lembretes');
+            break;
+          case 'revisoes':
+            setActiveTab('anuais');
+            break;
+          case 'meu-dia':
+            setActiveTab('dashboard');
+            break;
+          default:
+            if (cleanPath === '') setActiveTab('dashboard');
+            break;
+        }
+      } catch (err) {
+        console.warn('[Planner] Failed to handle notification navigation:', err);
+      }
+    };
+
+    window.addEventListener('planner:navigate', handleNativeNavigate);
+    return () => window.removeEventListener('planner:navigate', handleNativeNavigate);
+  }, []);
+
   // --- Central Notification Scheduler & SW Alarm Synchronizer ---
   const notifiedKeysRef = useRef<Set<string>>(new Set());
 
-  // Synchronize active alarms/reminders/tasks with Service Worker for background persistence
+  // Synchronize active alarms/reminders/tasks with Service Worker (web) or Android native scheduler (APK)
   useEffect(() => {
     const doSync = () => {
       const dailySpaceNotifEnabled = localStorage.getItem('mbc_daily_workspace_notif_enabled') !== 'false';
@@ -2126,10 +2305,28 @@ export default function App() {
 
     const handleStorageChange = () => doSync();
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, [reminders, dailyTasks, routine, gridRoutine, notes, calendarNotes]);
+    window.addEventListener('planner:resync-alarms', handleStorageChange);
+    window.addEventListener('mbc_review_reminders_changed', handleStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('planner:resync-alarms', handleStorageChange);
+      window.removeEventListener('mbc_review_reminders_changed', handleStorageChange);
+    };
+  }, [
+    reminders,
+    dailyTasks,
+    routine,
+    gridRoutine,
+    notes,
+    calendarNotes,
+    dailyWorkspaceSettings,
+    backgroundNotificationsEnabled
+  ]);
 
   useEffect(() => {
+    // On the Android APK, alarms are scheduled natively by the OS.
+    // The foreground JS timers below are only used by the web/PWA version.
+    if (isNativePlatform()) return;
     if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
 
     const checkNotifications = async () => {
@@ -2236,7 +2433,7 @@ export default function App() {
         try {
           const timeMin = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).toISOString();
           const timeMax = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).toISOString();
-          const res = await fetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
+          const res = await apiFetch(`/api/calendar/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`, {
             headers: { Authorization: `Bearer ${googleToken}` }
           });
           if (res.ok) {
@@ -4261,7 +4458,7 @@ export default function App() {
       {/* 2. Main Workspace Area (responsive margin/padding for the fixed desktop HUD and mobile header) */}
       <main 
         id="workspace-area" 
-        className={`flex-1 overflow-x-hidden min-h-screen pt-16 pb-28 lg:pt-8 lg:pb-8 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] relative ${
+        className={`app-safe-main flex-1 overflow-x-hidden min-h-screen pt-16 pb-28 lg:pt-8 lg:pb-8 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] relative ${
           sidebarPinned ? 'lg:pl-64' : 'lg:pl-[76px]'
         }`}
       >
@@ -4368,7 +4565,15 @@ export default function App() {
               }
               className="w-full"
             >
-              {renderTabContent()}
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center py-24 text-xs font-mono text-zinc-500">
+                    Carregando tela...
+                  </div>
+                }
+              >
+                {renderTabContent()}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </div>
@@ -4533,6 +4738,10 @@ export default function App() {
           initialTab={appReminderModalTab}
         />
       )}
+
+      {/* Aviso global de atualização automática do APK Android */}
+      <NativeHealthBanner />
+      <AppUpdateBanner />
     </div>
   );
 }

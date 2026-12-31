@@ -1,0 +1,295 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    name: Build, validate and publish APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        run: |
+          ANDROID_HOME="$HOME/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          cd /tmp
+          curl -fsSL -o cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-12266719_latest.zip"
+          unzip -q cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          export ANDROID_HOME
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Verify image/media integrity
+        run: npm run media:check
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Compute version
+        id: version
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          (async () => {
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            const runNumber = Number(process.env.GITHUB_RUN_NUMBER);
+            if (!Number.isFinite(runNumber) || runNumber <= 0) {
+              console.error('Número da execução inválido.');
+              process.exit(1);
+            }
+
+            // Read the last published versionCode so a workflow reset or a lower
+            // run_number can never make the app miss future updates.
+            let publishedCode = 0;
+            try {
+              const url = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/android-latest/version.json?t=${Date.now()}`;
+              const res = await fetch(url, { cache: 'no-store' });
+              if (res.ok) {
+                const data = await res.json();
+                const parsed = Number(data.versionCode);
+                if (Number.isFinite(parsed) && parsed > 0) publishedCode = parsed;
+              } else if (res.status !== 404) {
+                console.warn(`Aviso: não foi possível ler a versão publicada (HTTP ${res.status}).`);
+              }
+            } catch (err) {
+              console.warn('Aviso: não foi possível ler a versão publicada:', err.message);
+            }
+
+            const candidate = 1000 + runNumber;
+            const versionCode = Math.max(candidate, publishedCode + 1);
+            if (!Number.isSafeInteger(versionCode) || versionCode <= publishedCode) {
+              console.error('versionCode não é monotônico.');
+              process.exit(1);
+            }
+            const versionName = `${pkg.version}.${runNumber}`;
+
+            console.log(`Última versão publicada: ${publishedCode}`);
+            console.log(`versionCode: ${versionCode} (monotônico)`);
+            console.log(`versionName: ${versionName}`);
+
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `code=${versionCode}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `name=${versionName}\n`);
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
+          echo "publish=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/freebuff/a31b7d7025268a07229bc7a7' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Provision signing keystore
+        env:
+          PLANNER_KEYSTORE_BASE64: ${{ secrets.PLANNER_KEYSTORE_BASE64 }}
+          PLANNER_KEYSTORE_PASSWORD: ${{ secrets.PLANNER_KEYSTORE_PASSWORD }}
+          PLANNER_KEY_ALIAS: ${{ secrets.PLANNER_KEY_ALIAS }}
+          PLANNER_KEY_PASSWORD: ${{ secrets.PLANNER_KEY_PASSWORD }}
+          PUBLISH: ${{ steps.version.outputs.publish }}
+        run: |
+          KEYSTORE="android/app/planner-release.keystore"
+          rm -f "$KEYSTORE"
+          if [ -n "$PLANNER_KEYSTORE_BASE64" ]; then
+            printf '%s' "$PLANNER_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+            chmod 600 "$KEYSTORE"
+            echo "Keystore do secret PLANNER_KEYSTORE_BASE64 restaurada."
+            {
+              [ -n "$PLANNER_KEYSTORE_PASSWORD" ] && echo "PLANNER_KEYSTORE_PASSWORD=$PLANNER_KEYSTORE_PASSWORD"
+              [ -n "$PLANNER_KEY_ALIAS" ] && echo "PLANNER_KEY_ALIAS=$PLANNER_KEY_ALIAS"
+              [ -n "$PLANNER_KEY_PASSWORD" ] && echo "PLANNER_KEY_PASSWORD=$PLANNER_KEY_PASSWORD"
+              true
+            } >> "$GITHUB_ENV"
+          elif [ "$PUBLISH" = "true" ]; then
+            echo "::error::Secret PLANNER_KEYSTORE_BASE64 não configurado. A publicação da release foi bloqueada."
+            exit 1
+          else
+            echo "::warning::PLANNER_KEYSTORE_BASE64 não configurado. Gerando keystore temporária apenas para o artifact deste branch (não use para release)."
+            EPHEMERAL_PASS="planner-ci-$(openssl rand -hex 16)"
+            keytool -genkeypair -v -keystore "$KEYSTORE" -storetype PKCS12 \
+              -alias planner -keyalg RSA -keysize 2048 -validity 30 \
+              -storepass "$EPHEMERAL_PASS" -keypass "$EPHEMERAL_PASS" \
+              -dname "CN=Planner CI Artifact, O=DECEPTIVONN, C=BR" > /dev/null
+            chmod 600 "$KEYSTORE"
+            {
+              echo "PLANNER_KEYSTORE_PASSWORD=$EPHEMERAL_PASS"
+              echo "PLANNER_KEY_ALIAS=planner"
+              echo "PLANNER_KEY_PASSWORD=$EPHEMERAL_PASS"
+            } >> "$GITHUB_ENV"
+          fi
+          test -s "$KEYSTORE"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8379f6a1328ee0e06e2bb424dadb7b159856a326 # v4.4.0
+
+      - name: Build signed release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon \
+            -PversionCode=${{ steps.version.outputs.code }} \
+            -PversionName=${{ steps.version.outputs.name }}
+
+      - name: Validate APK (signature, package and version)
+        env:
+          EXPECTED_VERSION_CODE: ${{ steps.version.outputs.code }}
+          EXPECTED_VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          echo "== Verificando assinatura =="
+          apksigner verify --verbose --print-certs "$APK"
+          echo "== Lendo badging =="
+          BADGING=$(aapt dump badging "$APK")
+          echo "$BADGING" | grep -E "^(package|application-label):" | head -5
+          PACKAGE_LINE=$(echo "$BADGING" | grep -m1 "^package:")
+          echo "$PACKAGE_LINE" | grep -q "name='com.plannerextraordinario.app'" || { echo "::error::applicationId divergente: $PACKAGE_LINE"; exit 1; }
+          echo "$PACKAGE_LINE" | grep -q "versionCode='$EXPECTED_VERSION_CODE'" || { echo "::error::versionCode divergente: $PACKAGE_LINE (esperado $EXPECTED_VERSION_CODE)"; exit 1; }
+          echo "$PACKAGE_LINE" | grep -q "versionName='$EXPECTED_VERSION_NAME'" || { echo "::error::versionName divergente: $PACKAGE_LINE (esperado $EXPECTED_VERSION_NAME)"; exit 1; }
+          echo "APK válido: assinatura, applicationId, versionCode e versionName conferem."
+
+      - name: Prepare release files
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          APK_URL: https://github.com/${{ github.repository }}/releases/download/android-latest/planner-latest.apk
+        run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/planner-latest.apk
+          node <<'NODE'
+          const fs = require('fs');
+          const crypto = require('crypto');
+          const apk = fs.readFileSync('release-artifacts/planner-latest.apk');
+          const sha256 = crypto.createHash('sha256').update(apk).digest('hex');
+          const meta = {
+            versionCode: Number(process.env.VERSION_CODE),
+            versionName: process.env.VERSION_NAME,
+            apkUrl: process.env.APK_URL,
+            sha256,
+            commit: process.env.GITHUB_SHA,
+            branch: process.env.GITHUB_REF_NAME,
+            builtAt: new Date().toISOString(),
+            notes: `Build automático do branch ${process.env.GITHUB_REF_NAME} (${String(process.env.GITHUB_SHA).slice(0, 7)}).`
+          };
+          fs.writeFileSync('release-artifacts/version.json', JSON.stringify(meta, null, 2));
+          const marker = `<!-- PLANNER_UPDATE_JSON\n${JSON.stringify(meta)}\n-->`;
+          const body = [
+            `## Life Organizer Android APK — build ${meta.versionCode}`,
+            '',
+            `- Versão: \`${meta.versionName}\``,
+            `- Branch: \`${meta.branch}\``,
+            `- Commit: \`${meta.commit}\``,
+            `- SHA-256 do APK: \`${meta.sha256}\``,
+            `- Gerado em: ${meta.builtAt}`,
+            '',
+            'Baixe o APK em **Assets** abaixo: `planner-latest.apk`.',
+            '',
+            'O próprio aplicativo detecta novas versões publicadas nesta release, confere o SHA-256 e a assinatura do APK e só então oferece a instalação.',
+            '',
+            '### Permissões usadas pelo app',
+            '- Notificações e alarmes exatos (alarmes de tarefas, rotina, notas, timers e revisões em segundo plano)',
+            '- Reinício do aparelho (restaurar alarmes após desligar/ligar)',
+            '- Instalação de aplicativos (atualizações automáticas em formato APK)',
+            '',
+            marker,
+            ''
+          ].join('\n');
+          fs.writeFileSync('release-body.md', body);
+          console.log('APK SHA-256:', sha256);
+          NODE
+          ls -lh release-artifacts
+
+      - name: Validate release metadata and update marker
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const crypto = require('crypto');
+          const fail = (msg) => { console.error('::error::' + msg); process.exit(1); };
+          const meta = JSON.parse(fs.readFileSync('release-artifacts/version.json', 'utf8'));
+          const body = fs.readFileSync('release-body.md', 'utf8');
+          const match = body.match(/<!--\s*PLANNER_UPDATE_JSON\s*([\s\S]*?)-->/);
+          if (!match) fail('Marcador PLANNER_UPDATE_JSON ausente no corpo da release.');
+          let parsed;
+          try { parsed = JSON.parse(match[1].trim()); } catch (e) { fail('Marcador PLANNER_UPDATE_JSON com JSON inválido.'); }
+          if (String(parsed.versionCode) !== String(process.env.VERSION_CODE)) fail('versionCode divergente entre marcador e workflow.');
+          if (parsed.versionName !== process.env.VERSION_NAME) fail('versionName divergente entre marcador e workflow.');
+          if (parsed.versionCode !== meta.versionCode || parsed.versionName !== meta.versionName) fail('version.json divergente do marcador.');
+          if (parsed.apkUrl !== meta.apkUrl) fail('apkUrl divergente entre version.json e marcador.');
+          if (!/^[a-f0-9]{64}$/i.test(String(parsed.sha256 || ''))) fail('sha256 ausente ou inválido no marcador.');
+          if (parsed.sha256 !== meta.sha256) fail('sha256 divergente entre version.json e marcador.');
+          const actual = crypto.createHash('sha256').update(fs.readFileSync('release-artifacts/planner-latest.apk')).digest('hex');
+          if (parsed.sha256 !== actual) fail('sha256 do marcador não corresponde ao APK.');
+          if (!parsed.apkUrl.endsWith('/planner-latest.apk')) fail('apkUrl inesperado.');
+          console.log('Metadados e marcador de atualização válidos.');
+          NODE
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: planner-android-apk-${{ steps.version.outputs.name }}
+          path: release-artifacts/
+          retention-days: 30
+
+      - name: Publish rolling GitHub Release (main, tags v* or manual only)
+        if: steps.version.outputs.publish == 'true'
+        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
+        with:
+          tag_name: android-latest
+          name: Life Organizer Android APK — build ${{ steps.version.outputs.code }} (${{ steps.version.outputs.name }})
+          body_path: release-body.md
+          files: |
+            release-artifacts/planner-latest.apk
+            release-artifacts/version.json
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true

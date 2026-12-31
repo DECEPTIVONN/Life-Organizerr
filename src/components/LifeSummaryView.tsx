@@ -841,23 +841,44 @@ const CATEGORY_LABELS = {
   entertainment: { label: 'Entretenimento & Lazer', color: 'text-purple-400 bg-purple-500/10 border-purple-500/25', icon: Compass }
 };
 
+const getRatingTone = (score: number) => {
+  if (score <= 4) {
+    return {
+      selected: 'bg-red-500/20 text-red-400 border border-red-500/40 shadow-[0_0_8px_rgba(239,68,68,0.15)]',
+      badge: 'text-red-400 border-red-500/30'
+    };
+  }
+  if (score <= 7) {
+    return {
+      selected: 'bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-[0_0_8px_rgba(245,158,11,0.15)]',
+      badge: 'text-amber-400 border-amber-500/30'
+    };
+  }
+  return {
+    selected: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-[0_0_8px_rgba(16,185,129,0.15)]',
+    badge: 'text-emerald-400 border-emerald-500/30'
+  };
+};
+
 const RatingCellBar: React.FC<{
   value: number;
   onChange: (val: number) => void;
 }> = ({ value, onChange }) => {
+  const valueTone = getRatingTone(value);
   return (
     <div className="flex items-center gap-1.5 w-full">
       <div className="flex-1 grid grid-cols-10 gap-1 bg-zinc-950/40 p-1 border border-zinc-900 rounded-lg">
         {Array.from({ length: 10 }).map((_, i) => {
           const scoreVal = i + 1;
           const isSelected = scoreVal <= value;
+          const tone = getRatingTone(scoreVal);
           return (
             <button
               key={i}
               onClick={() => onChange(scoreVal)}
               className={`h-7 rounded-md transition-all relative group flex items-center justify-center font-mono text-[9px] font-black ${
                 isSelected
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-[0_0_8px_rgba(16,185,129,0.15)]'
+                  ? tone.selected
                   : 'bg-zinc-900/40 text-zinc-600 hover:text-zinc-400 hover:bg-zinc-800 border border-zinc-900/60'
               }`}
               title={`Definir nota ${scoreVal}`}
@@ -868,7 +889,7 @@ const RatingCellBar: React.FC<{
         })}
       </div>
       <div className="w-8 flex items-center justify-center shrink-0">
-        <span className="text-sm font-black font-mono bg-zinc-900/80 border border-zinc-800 text-emerald-400 px-2 py-0.5 rounded-lg">
+        <span className={`text-sm font-black font-mono bg-zinc-900/80 border px-2 py-0.5 rounded-lg ${valueTone.badge}`}>
           {value}
         </span>
       </div>

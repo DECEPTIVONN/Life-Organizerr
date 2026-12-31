@@ -179,7 +179,7 @@ export default function LockScreen({
             <ShieldCheck className="h-3.5 w-3.5" style={{ color: 'var(--color-orange-400, #fb923c)' }} />
           )}
           <span className="text-[10px] font-mono font-bold tracking-widest text-zinc-300 uppercase">
-            {isBiometricOnlyMode ? 'DESBLOQUEIO • LIFE ORGANIZER' : 'TELA DE BLOQUEIO • LIFE ORGANIZER'}
+            {isBiometricOnlyMode ? 'DESBLOQUEIO • LIFE ORGANIZER' : 'LIFE ORGANIZER'}
           </span>
         </div>
 

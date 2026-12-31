@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/apiUrl';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -203,7 +204,7 @@ export const AgentesView: React.FC<AgentesViewProps> = ({
     setIsSendingChat(true);
 
     try {
-      const res = await fetch('/api/agent/prompt', {
+      const res = await apiFetch('/api/agent/prompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
