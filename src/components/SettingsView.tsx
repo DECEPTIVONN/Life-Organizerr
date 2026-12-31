@@ -44,6 +44,7 @@ import {
   Palette,
   Fingerprint,
   Clipboard,
+  Copy,
   Database,
   Play,
   FolderKanban,
@@ -1776,9 +1777,30 @@ export default function SettingsView({
             {/* Sync State Card */}
             <div className="p-4 bg-[#111115] border border-zinc-900 rounded-2xl space-y-3.5">
               <span className="text-[9px] text-zinc-500 font-mono font-bold uppercase block tracking-widest">Status da Sincronização</span>
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-bold font-mono">{syncKey}</h4>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h4 className="text-xs font-bold font-mono truncate">{syncKey}</h4>
+                    <button
+                      type="button"
+                      title="Copiar chave de sincronização"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(syncKey);
+                        } catch {
+                          const ta = document.createElement('textarea');
+                          ta.value = syncKey;
+                          document.body.appendChild(ta);
+                          ta.select();
+                          document.execCommand('copy');
+                          document.body.removeChild(ta);
+                        }
+                      }}
+                      className="p-1 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600 transition-colors shrink-0"
+                    >
+                      <Copy className="h-3 w-3" />
+                    </button>
+                  </div>
                   <p className="text-[9px] text-zinc-500 font-mono">
                     {syncKey === 'USUARIO_UNICO' ? 'Código de sync local' : 'Perfil sincronizado em nuvem'}
                   </p>
@@ -4449,6 +4471,27 @@ export default function SettingsView({
                         <span className="text-2xl font-black font-mono tracking-widest text-emerald-400 bg-zinc-950 px-4 py-1.5 rounded-xl border border-emerald-500/30 shadow-inner">
                           {connectQrSession.pinCode ? `${connectQrSession.pinCode.slice(0, 3)} - ${connectQrSession.pinCode.slice(3)}` : '------'}
                         </span>
+                        <button
+                          type="button"
+                          title="Copiar código de pareamento"
+                          onClick={async () => {
+                            if (!connectQrSession?.pinCode) return;
+                            const code = `PLN-${connectQrSession.pinCode}`;
+                            try {
+                              await navigator.clipboard.writeText(code);
+                            } catch {
+                              const ta = document.createElement('textarea');
+                              ta.value = code;
+                              document.body.appendChild(ta);
+                              ta.select();
+                              document.execCommand('copy');
+                              document.body.removeChild(ta);
+                            }
+                          }}
+                          className="p-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl transition-all"
+                        >
+                          <Copy className="h-4 w-4" />
+                        </button>
                         <button
                           type="button"
                           title="Gerar outro QR Code"

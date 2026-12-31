@@ -513,12 +513,17 @@ export async function authorizeQrLoginSession(
 
   let targetSessionId = sessionIdOrPin.trim();
 
-  // If input is a 6-digit PIN code, resolve to sessionId
-  if (/^\d{6}$/.test(targetSessionId) || targetSessionId.startsWith('PLN-') || targetSessionId.length <= 10) {
-    const rawPin = targetSessionId.replace(/\D/g, '');
-    const pinMap = await loadAuthRecord(`qr_pin:${rawPin}`);
+  // If input is a PIN code (6 digits or PLN-XXXXXX), resolve to sessionId
+  const rawPin = targetSessionId.replace(/\D/g, '');
+  if (rawPin.length === 6 && (/^\d{6}$/.test(targetSessionId) || targetSessionId.toUpperCase().startsWith('PLN-') || targetSessionId.length <= 12)) {
+    let pinMap = await loadAuthRecord(`qr_pin:${rawPin}`);
+    if (!pinMap) {
+      pinMap = await loadAuthRecord(`qr_pin:PLN-${rawPin}`);
+    }
     if (pinMap && pinMap.sessionId) {
       targetSessionId = pinMap.sessionId;
+    } else {
+      return { ok: false, message: 'Código de pareamento inválido ou expirado.' };
     }
   }
 
@@ -531,6 +536,10 @@ export async function authorizeQrLoginSession(
     session.status = 'expired';
     await saveAuthRecord(`qr_session:${targetSessionId}`, session);
     return { ok: false, message: 'Este código QR expirou (válido por 5 minutos). Gere um novo na tela de login.' };
+  }
+
+  if (session.status === 'authorized') {
+    return { ok: false, message: 'Esta sessão já foi autorizada anteriormente.' };
   }
 
   // Update session to authorized

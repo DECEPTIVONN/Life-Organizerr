@@ -18,6 +18,36 @@ import { getSchedulerHealth, rearm } from "../src/server/scheduler.js";
 
 const app = express();
 
+// CORS: allow the Android WebView (capacitor://localhost) and the deployed site to call the API.
+const ALLOWED_ORIGIN_PATTERNS = [
+  /^https?:\/\/localhost(:\d+)?$/i,
+  /^capacitor:\/\//i,
+  /^ionic:\/\//i,
+  /^https:\/\/[a-z0-9-]+\.vercel\.app$/i,
+  /^https:\/\/life-organizer-inky\.vercel\.app$/i
+];
+
+function isAllowedOrigin(origin: string): boolean {
+  if (!origin) return false;
+  return ALLOWED_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin));
+}
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && isAllowedOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,PATCH,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept');
+    res.setHeader('Access-Control-Max-Age', '86400');
+    return res.status(204).end();
+  }
+  next();
+});
+
 // Web Push API routes
 app.use(["/api/push", "/push"], pushRouter);
 
@@ -74,13 +104,13 @@ app.post(["/api/auth/login", "/api/auth/register", "/api/auth/pin"], authEndpoin
 
 // Helper to construct exact redirect URI
 const getRedirectUri = (req: express.Request) => {
-  const appUrl = process.env.APP_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '')}` : undefined);
-  if (appUrl) {
-    const cleanUrl = appUrl.endsWith("/") ? appUrl.slice(0, -1) : appUrl;
+  const rawAppUrl = process.env.APP_URL && process.env.APP_URL !== 'MY_APP_URL' ? process.env.APP_URL : '';
+  if (rawAppUrl) {
+    const cleanUrl = rawAppUrl.endsWith('/') ? rawAppUrl.slice(0, -1) : rawAppUrl;
     return `${cleanUrl}/auth/callback`;
   }
-  const host = req.get("host") || "localhost:3000";
-  const protocol = req.secure || req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
+  const host = req.get('host') || 'localhost:3000';
+  const protocol = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
   return `${protocol}://${host}/auth/callback`;
 };
 

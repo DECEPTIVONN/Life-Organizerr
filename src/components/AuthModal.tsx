@@ -23,7 +23,8 @@ import {
   Sparkles,
   KeyRound,
   X,
-  FlaskConical
+  FlaskConical,
+  Copy
 } from 'lucide-react';
 import { 
   registerWithEmail, 
@@ -340,7 +341,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         window.location.href = url;
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Erro ao conectar com Google.');
+      const message = String(err?.message || '');
+      if (message.toLowerCase().includes('failed to fetch') || message.toLowerCase().includes('network')) {
+        setErrorMsg('Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.');
+      } else {
+        setErrorMsg(message || 'Erro ao conectar com Google.');
+      }
       setLoading(false);
     }
   };
@@ -585,6 +591,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                     <p className="text-[10px] text-zinc-500 leading-tight">
                       Ao entrar com o Google, os dados associados a esta chave serão conectados à sua conta.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => handleGoogleLogin(linkSyncKeyInput.trim())}
+                      disabled={loading || !linkSyncKeyInput.trim()}
+                      className="w-full h-10 mt-1 bg-white hover:bg-zinc-200 active:bg-zinc-300 text-black font-semibold text-xs rounded-full flex items-center justify-center gap-2 transition-all shadow-md active:scale-[0.985] disabled:opacity-50 cursor-pointer"
+                    >
+                      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Entrar com Google e vincular chave</span>}
+                    </button>
                   </motion.div>
                 )}
               </motion.div>
@@ -982,11 +996,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
 
                 {/* PIN Code Alternative */}
                 {qrSession && (
-                  <div className="bg-[#09090b] p-2.5 rounded-2xl border border-zinc-800/80 flex items-center justify-between px-3.5">
+                  <div className="bg-[#09090b] p-2.5 rounded-2xl border border-zinc-800/80 flex items-center justify-between px-3.5 gap-2">
                     <span className="text-xs text-zinc-400">Código de Pareamento:</span>
-                    <span className="text-xs font-mono font-bold text-white bg-zinc-900 px-2 py-0.5 rounded-lg border border-zinc-700">
-                      PLN-{qrSession.pinCode}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono font-bold text-white bg-zinc-900 px-2 py-0.5 rounded-lg border border-zinc-700">
+                        PLN-{qrSession.pinCode}
+                      </span>
+                      <button
+                        type="button"
+                        title="Copiar código de pareamento"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(`PLN-${qrSession.pinCode}`);
+                          } catch {
+                            const ta = document.createElement('textarea');
+                            ta.value = `PLN-${qrSession.pinCode}`;
+                            document.body.appendChild(ta);
+                            ta.select();
+                            document.execCommand('copy');
+                            document.body.removeChild(ta);
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 )}
               </motion.div>

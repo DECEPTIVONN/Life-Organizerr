@@ -38,7 +38,12 @@ async function fetchGoogleAuthUrl(scope: string): Promise<{ url: string; redirec
     native_redirect: NATIVE_OAUTH_REDIRECT
   });
 
-  const res = await fetch(`${origin}/api/auth/google/url?${params.toString()}`);
+  let res: Response;
+  try {
+    res = await fetch(`${origin}/api/auth/google/url?${params.toString()}`);
+  } catch (err) {
+    throw new Error('Não foi possível conectar ao servidor de autenticação. Verifique sua conexão e tente novamente.');
+  }
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok) {
@@ -52,11 +57,16 @@ async function fetchGoogleAuthUrl(scope: string): Promise<{ url: string; redirec
 }
 
 async function exchangeGoogleCode(code: string, redirectUri: string): Promise<GoogleOAuthResult> {
-  const res = await fetch(apiUrl('/api/auth/google/exchange'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, redirect_uri: redirectUri })
-  });
+  let res: Response;
+  try {
+    res = await fetch(apiUrl('/api/auth/google/exchange'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, redirect_uri: redirectUri })
+    });
+  } catch (err) {
+    throw new Error('Não foi possível conectar ao servidor para concluir o login. Verifique sua conexão e tente novamente.');
+  }
   const data = await res.json().catch(() => ({}));
 
   if (!res.ok || !data.tokens || !data.profile) {
