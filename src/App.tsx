@@ -1968,6 +1968,15 @@ export default function App() {
   }, [currentUser]);
   const [isInitialLoadComplete, setIsInitialLoadComplete] = useState(false);
   const isInitialLoadCompleteRef = useRef(false);
+  const remoteHadMeaningfulRef = useRef(false);
+  const loadedFromRemoteRef = useRef(false);
+  const [hadLocalDataAtBoot] = useState<boolean>(() => {
+    try {
+      return !!(localStorage.getItem('mbc_dailyTasks') || localStorage.getItem('mbc_calendarNotes') || localStorage.getItem('mbc_goals'));
+    } catch (e) {
+      return false;
+    }
+  });
   const [showSyncToast, setShowSyncToast] = useState(false);
 
   // Auto-close sync toast after 5s
@@ -2862,6 +2871,20 @@ export default function App() {
         if (remoteRecord && remoteRecord.data && isSubscribed) {
           // Do not overwrite local data with an empty remote record (prevents data reset on login/account switch)
           if (hasMeaningfulData(remoteRecord.data)) {
+            // Merge any daily records (Meu Dia) present in the local offline snapshot
+            // but missing from the cloud row, to avoid losing records after a partial wipe.
+            try {
+              const offlineSnapshot = await loadOfflineSnapshot(`latest_${syncKey}`);
+              if (offlineSnapshot && Array.isArray(offlineSnapshot.calendarNotes) && Array.isArray(remoteRecord.data.calendarNotes)) {
+                const remoteDates = new Set(remoteRecord.data.calendarNotes.map((n: any) => n?.date));
+                const extras = offlineSnapshot.calendarNotes.filter((n: any) => n?.date && !remoteDates.has(n.date));
+                if (extras.length > 0) {
+                  remoteRecord.data = { ...remoteRecord.data, calendarNotes: [...remoteRecord.data.calendarNotes, ...extras] };
+                }
+              } else if (offlineSnapshot && Array.isArray(offlineSnapshot.calendarNotes) && !Array.isArray(remoteRecord.data.calendarNotes)) {
+                remoteRecord.data = { ...remoteRecord.data, calendarNotes: offlineSnapshot.calendarNotes };
+              }
+            } catch (e) {}
             if (remoteRecord.updated_at) {
               lastRemoteUpdatedAtRef.current = remoteRecord.updated_at;
             }
@@ -2870,6 +2893,8 @@ export default function App() {
             applyIncomingData(remoteRecord.data, remoteRecord.updated_at, isInitial ? undefined : remoteRecord.originDeviceId);
             await saveOfflineSnapshot(`latest_${syncKey}`, remoteRecord.data);
             if (isInitial) {
+              remoteHadMeaningfulRef.current = true;
+              loadedFromRemoteRef.current = true;
               await clearAllMutations();
             }
           }
@@ -2877,6 +2902,7 @@ export default function App() {
           const offlineSnapshot = await loadOfflineSnapshot(`latest_${syncKey}`);
           if (offlineSnapshot && isSubscribed && hasMeaningfulData(offlineSnapshot)) {
             applyIncomingData(offlineSnapshot);
+            if (isInitial) { remoteHadMeaningfulRef.current = true; loadedFromRemoteRef.current = true; }
           }
         }
         if (isSubscribed) setSyncStatus('synced');
@@ -3022,6 +3048,11 @@ export default function App() {
   useEffect(() => {
     if (!isInitialLoadComplete || !isInitialLoadCompleteRef.current) return;
     if (!syncKey) return;
+
+    // Safety: never overwrite the cloud with a fresh/default state from a device that
+    // never successfully loaded remote data. This prevents data loss when a device
+    // logs in without Supabase configured or with an empty local cache.
+    if (!loadedFromRemoteRef.current && !hadLocalDataAtBoot) return;
 
     // If this render was triggered by applying an incoming remote update, do not push back to avoid infinite loops
     if (isApplyingRemoteUpdateRef.current) {
@@ -3220,6 +3251,8 @@ export default function App() {
     try {
       setIsInitialLoadComplete(false);
       isInitialLoadCompleteRef.current = false;
+      remoteHadMeaningfulRef.current = false;
+      loadedFromRemoteRef.current = false;
       setSyncKey(trimmed);
       localStorage.setItem('mbc_sync_key', trimmed);
       setSyncReloadNonce((n) => n + 1);

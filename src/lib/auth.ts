@@ -1,4 +1,10 @@
 import { loadFromSupabase, saveToSupabase, getSupabaseClient } from './supabase';
+
+function hasMeaningfulData(data: any): boolean {
+  if (!data || typeof data !== 'object') return false;
+  const fields = ['dailyTasks', 'goals', 'timelines', 'finances', 'routine', 'calendarNotes', 'monthlyReviews', 'weeklyReviews', 'documents', 'notes', 'bookTracker', 'bibleTracker', 'habits', 'gridRoutine', 'customCards', 'projects', 'reminders', 'masterTemplates'];
+  return fields.some((f) => Array.isArray(data[f]) && data[f].length > 0);
+}
 import {
   sanitizeInput,
   isSqlInjectionPattern,
@@ -368,8 +374,49 @@ export async function loginWithGoogleProfile(
   }
 
   if (!syncKey && existingAcc && existingAcc.syncKey) {
-    syncKey = existingAcc.syncKey;
-    username = existingAcc.username || cleanEmail.split('@')[0];
+    const existingKey = String(existingAcc.syncKey).trim().toUpperCase();
+    // Prefer the existing account's key only if it actually has synced data.
+    // Otherwise look for another key bound to this email that does (self-heal).
+    try {
+      const rec = await loadFromSupabase(existingKey);
+      if (rec?.data && hasMeaningfulData(rec.data)) {
+        syncKey = existingKey;
+        username = existingAcc.username || cleanEmail.split('@')[0];
+      } else {
+        // Search auth_sync records bound to this email for a key with data
+        const client = getSupabaseClient();
+        if (client) {
+          const { data } = await client
+            .from('user_sync')
+            .select('sync_key, data')
+            .filter('sync_key', 'like', 'auth_sync:%')
+            .limit(1000);
+          if (Array.isArray(data)) {
+            const candidates = data
+              .filter((row: any) => row?.data?.email?.toLowerCase?.() === cleanEmail)
+              .map((row: any) => String(row.sync_key || '').replace(/^auth_sync:/i, '').trim().toUpperCase())
+              .filter(Boolean);
+            for (const cand of candidates) {
+              try {
+                const candRec = await loadFromSupabase(cand);
+                if (candRec?.data && hasMeaningfulData(candRec.data)) {
+                  syncKey = cand;
+                  username = existingAcc.username || cleanEmail.split('@')[0];
+                  break;
+                }
+              } catch (e) {}
+            }
+          }
+        }
+        if (!syncKey) {
+          syncKey = existingKey;
+          username = existingAcc.username || cleanEmail.split('@')[0];
+        }
+      }
+    } catch (e) {
+      syncKey = existingKey;
+      username = existingAcc.username || cleanEmail.split('@')[0];
+    }
   }
 
   if (!syncKey) {
@@ -653,12 +700,19 @@ export async function loginWithSyncKey(
 
   let authUser: AuthUser;
   if (accountRecord && accountRecord.email) {
+    // Always bind to the key the user actually entered. Repair a corrupted account
+    // record whose syncKey was replaced (e.g. by a Google login on another device).
+    try {
+      accountRecord.syncKey = cleanKey;
+      await saveAuthRecord(`auth_account:${accountRecord.email}`, accountRecord);
+      await saveAuthRecord(`auth_sync:${cleanKey}`, { email: accountRecord.email });
+    } catch (e) {}
     authUser = {
       email: accountRecord.email,
       username: accountRecord.username || accountRecord.email.split('@')[0],
       name: accountRecord.name || accountRecord.username,
       photo: accountRecord.photo,
-      syncKey: accountRecord.syncKey || cleanKey,
+      syncKey: cleanKey,
       provider: (accountRecord.provider as any) || 'email'
     };
   } else {
