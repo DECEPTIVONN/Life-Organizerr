@@ -1072,7 +1072,7 @@ export default function SettingsView({
       const list = await scanRecoverableSyncKeys(syncKey);
       setRecoveryCandidates(list);
       if (list.length === 0) {
-        setRecoveryError('Nenhum dado anterior encontrado para restaurar.');
+        setRecoveryError('Nenhum dado anterior encontrado. Verifique se o Supabase está configurado e se os dados foram sincronizados antes.');
       }
     } catch (err: any) {
       setRecoveryError('Erro ao buscar dados anteriores.');
@@ -1087,10 +1087,24 @@ export default function SettingsView({
     setSyncFeedback(null);
     try {
       await connectSyncKey(key);
-      setSyncFeedback('Dados restaurados! A chave anterior foi reativada.');
+      setSyncFeedback('Chave restaurada. Os dados estão sendo carregados...');
       setRecoveryCandidates([]);
     } catch (err) {
       setSyncFeedback('Erro ao restaurar dados.');
+    } finally {
+      setSyncConnecting(false);
+      setTimeout(() => setSyncFeedback(null), 6000);
+    }
+  };
+
+  const handleReloadCurrentData = async () => {
+    setSyncConnecting(true);
+    setSyncFeedback(null);
+    try {
+      await connectSyncKey(syncKey);
+      setSyncFeedback('Recarregando dados da chave atual...');
+    } catch (err) {
+      setSyncFeedback('Erro ao recarregar dados.');
     } finally {
       setSyncConnecting(false);
       setTimeout(() => setSyncFeedback(null), 4000);
@@ -1910,6 +1924,16 @@ export default function SettingsView({
               {recoveryError && (
                 <p className="text-[10px] text-zinc-500 font-mono">{recoveryError}</p>
               )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleReloadCurrentData}
+                  disabled={syncConnecting}
+                  className="flex-1 py-2 bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 text-zinc-200 font-bold text-[10px] uppercase rounded-xl transition-all disabled:opacity-50"
+                >
+                  Recarregar dados atuais
+                </button>
+              </div>
               {recoveryCandidates.length > 0 && (
                 <div className="space-y-2">
                   {recoveryCandidates.map((cand) => (

@@ -1942,6 +1942,7 @@ export default function App() {
     if (currentUser?.syncKey) return currentUser.syncKey;
     return localStorage.getItem('mbc_sync_key') || 'USUARIO_UNICO';
   });
+  const [syncReloadNonce, setSyncReloadNonce] = useState<number>(0);
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
 
   // Detect ?qr_session= in URL (scanned QR code) and authorize it with the logged-in user
@@ -2864,7 +2865,9 @@ export default function App() {
             if (remoteRecord.updated_at) {
               lastRemoteUpdatedAtRef.current = remoteRecord.updated_at;
             }
-            applyIncomingData(remoteRecord.data, remoteRecord.updated_at, remoteRecord.originDeviceId);
+            // On initial load, always apply even if the record was originally written by this same device.
+            // The echo guard in applyIncomingData is meant for realtime updates, not for restoring saved data.
+            applyIncomingData(remoteRecord.data, remoteRecord.updated_at, isInitial ? undefined : remoteRecord.originDeviceId);
             await saveOfflineSnapshot(`latest_${syncKey}`, remoteRecord.data);
             if (isInitial) {
               await clearAllMutations();
@@ -2892,6 +2895,9 @@ export default function App() {
         if (isSubscribed && isInitial) {
           setTimeout(() => {
             if (isSubscribed) {
+              try {
+                lastSyncedStateRef.current = safeStringify(latestStateRef.current);
+              } catch (e) {}
               setIsInitialLoadComplete(true);
               isInitialLoadCompleteRef.current = true;
             }
@@ -3010,7 +3016,7 @@ export default function App() {
         if (broadcastRoomChannel) client.removeChannel(broadcastRoomChannel);
       }
     };
-  }, [syncKey]);
+  }, [syncKey, syncReloadNonce]);
 
   // Debounced push to Cloud (Firestore + Supabase) via IndexedDB Mutation Queue
   useEffect(() => {
@@ -3216,6 +3222,7 @@ export default function App() {
       isInitialLoadCompleteRef.current = false;
       setSyncKey(trimmed);
       localStorage.setItem('mbc_sync_key', trimmed);
+      setSyncReloadNonce((n) => n + 1);
     } catch (err) {
       console.error("Error connecting sync key:", err);
       setSyncStatus('error');
