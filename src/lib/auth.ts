@@ -348,7 +348,10 @@ export async function loginWithGoogleProfile(
   const rawKeyOrUser = existingSyncKeyOrUser ? cleanString(existingSyncKeyOrUser).replace(/^@/, '') : '';
 
   if (rawKeyOrUser) {
-    if (rawKeyOrUser.toUpperCase().startsWith('MBC-')) {
+    if (rawKeyOrUser.toUpperCase() === 'USUARIO_UNICO') {
+      syncKey = 'USUARIO_UNICO';
+      username = cleanEmail.split('@')[0].replace(/[^a-z0-9_]/g, '');
+    } else if (rawKeyOrUser.toUpperCase().startsWith('MBC-')) {
       syncKey = rawKeyOrUser.toUpperCase();
       username = cleanEmail.split('@')[0].replace(/[^a-z0-9_]/g, '');
     } else {
@@ -367,6 +370,16 @@ export async function loginWithGoogleProfile(
   if (!syncKey && existingAcc && existingAcc.syncKey) {
     syncKey = existingAcc.syncKey;
     username = existingAcc.username || cleanEmail.split('@')[0];
+  }
+
+  if (!syncKey) {
+    try {
+      const localKey = localStorage.getItem('mbc_sync_key');
+      if (localKey && localKey.trim()) {
+        syncKey = localKey.trim().toUpperCase();
+        username = cleanEmail.split('@')[0].replace(/[^a-z0-9_]/g, '');
+      }
+    } catch (e) {}
   }
 
   if (!syncKey) {

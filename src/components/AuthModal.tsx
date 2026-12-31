@@ -248,7 +248,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         saveGoogleOAuthTokens(tokens, profile);
 
         const localKey = localStorage.getItem('mbc_sync_key');
-        const validLocalKey = (localKey && localKey !== 'USUARIO_UNICO' && localKey.trim()) ? localKey.trim() : undefined;
+        const validLocalKey = (localKey && localKey.trim()) ? localKey.trim() : undefined;
         const keyToLink = (typeof overrideLinkKey === 'string' && overrideLinkKey.trim())
           ? overrideLinkKey.trim()
           : (linkSyncKeyInput.trim() || validLocalKey);

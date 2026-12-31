@@ -54,6 +54,7 @@ import {
   Moon
 } from 'lucide-react';
 import { subscribeToMutationQueue, processMutationQueue, clearAllMutations, QueueStatus } from '../lib/indexedDbQueue';
+import { scanRecoverableSyncKeys, type RecoveredSyncKey } from '../lib/dataRecovery';
 import { isPlatformAuthenticatorAvailable, verifyBiometric } from '../utils/biometricAuth';
 import { Calendar } from 'lucide-react';
 import { ReviewReminderModal } from './ReviewReminderModal';
@@ -358,6 +359,9 @@ export default function SettingsView({
   const [customSyncInput, setCustomSyncInput] = useState('');
   const [syncConnecting, setSyncConnecting] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState<string | null>(null);
+  const [recoveryScanning, setRecoveryScanning] = useState(false);
+  const [recoveryCandidates, setRecoveryCandidates] = useState<RecoveredSyncKey[]>([]);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
   // IndexedDB Mutation Queue states
   const [queueStatus, setQueueStatus] = useState<QueueStatus>({
@@ -1057,6 +1061,39 @@ export default function SettingsView({
       setSyncConnecting(false);
       setSyncFeedback('Restaurado para perfil padrão com sucesso!');
       setTimeout(() => setSyncFeedback(null), 3000);
+    }
+  };
+
+  const handleScanRecoverableData = async () => {
+    setRecoveryScanning(true);
+    setRecoveryError(null);
+    setRecoveryCandidates([]);
+    try {
+      const list = await scanRecoverableSyncKeys(syncKey);
+      setRecoveryCandidates(list);
+      if (list.length === 0) {
+        setRecoveryError('Nenhum dado anterior encontrado para restaurar.');
+      }
+    } catch (err: any) {
+      setRecoveryError('Erro ao buscar dados anteriores.');
+    } finally {
+      setRecoveryScanning(false);
+    }
+  };
+
+  const handleRestoreSyncKey = async (key: string) => {
+    if (!confirm(`Restaurar os dados da chave ${key}? A chave atual será substituída.`)) return;
+    setSyncConnecting(true);
+    setSyncFeedback(null);
+    try {
+      await connectSyncKey(key);
+      setSyncFeedback('Dados restaurados! A chave anterior foi reativada.');
+      setRecoveryCandidates([]);
+    } catch (err) {
+      setSyncFeedback('Erro ao restaurar dados.');
+    } finally {
+      setSyncConnecting(false);
+      setTimeout(() => setSyncFeedback(null), 4000);
     }
   };
 
@@ -1851,6 +1888,51 @@ export default function SettingsView({
                 </button>
               </div>
             )}
+
+            {/* Data Recovery Section */}
+            <div className="p-4 bg-[#111115] border border-zinc-900 rounded-2xl space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h5 className="text-xs font-bold text-zinc-200">Recuperar dados anteriores</h5>
+                  <p className="text-[9px] text-zinc-500 font-mono">
+                    Busca dados salvos em outras chaves (local ou nuvem).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleScanRecoverableData}
+                  disabled={recoveryScanning}
+                  className="px-3 py-1.5 bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 text-orange-400 font-bold text-[10px] uppercase rounded-xl transition-all disabled:opacity-50"
+                >
+                  {recoveryScanning ? 'Buscando...' : 'Buscar'}
+                </button>
+              </div>
+              {recoveryError && (
+                <p className="text-[10px] text-zinc-500 font-mono">{recoveryError}</p>
+              )}
+              {recoveryCandidates.length > 0 && (
+                <div className="space-y-2">
+                  {recoveryCandidates.map((cand) => (
+                    <div key={cand.key} className="flex items-center justify-between gap-2 p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-mono text-white truncate">{cand.key}</p>
+                        <p className="text-[9px] text-zinc-500 font-mono">
+                          {cand.source} · {cand.counts.tasks} tarefas · {cand.counts.goals} metas · {cand.counts.notes} notas
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRestoreSyncKey(cand.key)}
+                        disabled={syncConnecting}
+                        className="px-3 py-1.5 bg-orange-500 hover:bg-orange-400 text-black font-bold text-[10px] uppercase rounded-xl transition-all disabled:opacity-50 shrink-0"
+                      >
+                        Restaurar
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
             {/* Dispositivos Conectados Shortcut in Seguridad */}
             <div className="p-4 bg-[#111115] border border-zinc-900 rounded-2xl space-y-3">

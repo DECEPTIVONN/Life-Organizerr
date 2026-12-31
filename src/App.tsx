@@ -2620,6 +2620,12 @@ export default function App() {
     let isSubscribed = true;
     const currentDevId = getOrCreateDeviceId();
 
+    const hasMeaningfulData = (data: any): boolean => {
+      if (!data || typeof data !== 'object') return false;
+      const fields = ['dailyTasks', 'goals', 'timelines', 'finances', 'routine', 'calendarNotes', 'monthlyReviews', 'weeklyReviews', 'documents', 'notes', 'bookTracker', 'bibleTracker', 'habits', 'gridRoutine', 'customCards', 'projects', 'reminders', 'masterTemplates'];
+      return fields.some((f) => Array.isArray(data[f]) && data[f].length > 0);
+    };
+
     const applyIncomingData = (data: any, remoteUpdatedAt?: string, originDeviceId?: string) => {
       if (!data || typeof data !== 'object') return;
 
@@ -2853,17 +2859,20 @@ export default function App() {
 
         const remoteRecord = await loadFromSupabase(syncKey);
         if (remoteRecord && remoteRecord.data && isSubscribed) {
-          if (remoteRecord.updated_at) {
-            lastRemoteUpdatedAtRef.current = remoteRecord.updated_at;
-          }
-          applyIncomingData(remoteRecord.data, remoteRecord.updated_at, remoteRecord.originDeviceId);
-          await saveOfflineSnapshot(`latest_${syncKey}`, remoteRecord.data);
-          if (isInitial) {
-            await clearAllMutations();
+          // Do not overwrite local data with an empty remote record (prevents data reset on login/account switch)
+          if (hasMeaningfulData(remoteRecord.data)) {
+            if (remoteRecord.updated_at) {
+              lastRemoteUpdatedAtRef.current = remoteRecord.updated_at;
+            }
+            applyIncomingData(remoteRecord.data, remoteRecord.updated_at, remoteRecord.originDeviceId);
+            await saveOfflineSnapshot(`latest_${syncKey}`, remoteRecord.data);
+            if (isInitial) {
+              await clearAllMutations();
+            }
           }
         } else if (isInitial) {
           const offlineSnapshot = await loadOfflineSnapshot(`latest_${syncKey}`);
-          if (offlineSnapshot && isSubscribed) {
+          if (offlineSnapshot && isSubscribed && hasMeaningfulData(offlineSnapshot)) {
             applyIncomingData(offlineSnapshot);
           }
         }

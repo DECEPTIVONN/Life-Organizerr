@@ -169,6 +169,24 @@ export async function saveOfflineSnapshot(key: string, data: any): Promise<void>
 }
 
 /**
+ * List all offline snapshots stored in IndexedDB
+ */
+export async function listOfflineSnapshots(): Promise<{ key: string; data: any; updatedAt: string }[]> {
+  try {
+    const db = await openIndexedDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction([STORE_SNAPSHOTS], 'readonly');
+      const store = tx.objectStore(STORE_SNAPSHOTS);
+      const request = store.getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => resolve([]);
+    });
+  } catch (err) {
+    return [];
+  }
+}
+
+/**
  * Load offline snapshot from IndexedDB
  */
 export async function loadOfflineSnapshot(key: string): Promise<any | null> {
