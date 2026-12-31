@@ -4,6 +4,19 @@ Todas as mudanças relevantes deste projeto são registradas aqui.
 
 ## [Não lançado] — 2026-12-31
 
+### Workflow, mídia, bundle e governança
+
+- **Workflow protegido**: actions fixadas por commit SHA (checkout v5, setup-node v5, setup-java v5, setup-gradle v4.4, upload-artifact v5, action-gh-release v2.5, CodeQL v3.30), `persist-credentials: false` no checkout, `timeout-minutes`, permissões mínimas no CI e verificação de tipos/mídia antes do build do APK.
+- **CI checks** (`.github/workflows/ci.yml`): roda em pull requests e pushes na `main` com `npm run lint`, `npm run media:check` e `npm run build`.
+- **CodeQL** (`.github/workflows/codeql.yml`): análise de segurança JavaScript/TypeScript em push/PR na `main` e semanalmente.
+- **Dependabot** (`.github/dependabot.yml`): atualizações semanais para npm, GitHub Actions e Gradle.
+- **Verificação de mídia no CI**: `scripts/verify-media.mjs` valida 63 imagens (PNG com blocos/CRC, JPEG com SOF/EOI, GIF, WebP, SVG e ICO); falha o build se alguma estiver corrompida ou truncada.
+- **Arte visual restaurada**: os fundos de loading/lock que eram só gradiente foram substituídos por artes em alta resolução (1920×1038 e 1080×2000). O caminho `/src/assets/...` do loading, que quebrava no build, agora usa importação correta do Vite.
+- **Bundle reduzido**: telas secundárias passaram a usar `React.lazy` + `Suspense`; o chunk principal caiu de ~2,0 MB para ~483 KB (gzip ~126 KB), com Views separadas carregadas sob demanda.
+- **Governança pública**: adicionados `LICENSE` (MIT), `CONTRIBUTING.md`, `SECURITY.md`, `.github/CODEOWNERS`, template de PR e templates de issue (bug/feature) com aviso de segurança.
+
+## [Não lançado anterior 2] — 2026-12-31
+
 ### Experiência Android e robustez
 
 - **Ações rápidas nas notificações**: notificações de tarefas têm os botões "Concluir" e "Adiar 10 min"; lembretes, timers e Pomodoro têm "Adiar 10 min". O adiamento cria um novo alarme em 10 min e o "Concluir" marca a tarefa ou o lembrete como concluído.

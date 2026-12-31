@@ -126,7 +126,9 @@ Se trocar a keystore, usuários com o APK antigo precisam desinstalar antes de i
 Arquivo: [`.github/workflows/android.yml`](.github/workflows/android.yml)
 
 - Dispara em **todo push** (qualquer branch), tags `v*` e manualmente (`workflow_dispatch`).
+- As actions são fixadas por commit SHA e o job tem `timeout-minutes: 30`.
 - Instala Node 22, Java 21, Android SDK 36 e dependências do `package-lock.json`.
+- Roda `npm run lint` e `npm run media:check` antes do build.
 - Gera os assets web (`vite build`) e sincroniza o projeto Capacitor (`cap sync android`).
 - Calcula `versionCode` **monotônico**: usa o maior valor entre `1000 + número da execução` e o último `versionCode` publicado na release + 1, evitando regressão se o workflow ou o número de execução reiniciar. `versionName = <versão do package.json>.<execução>`.
 - Restaura a keystore dos secrets (ou gera uma temporária apenas para branches sem release).
@@ -135,6 +137,14 @@ Arquivo: [`.github/workflows/android.yml`](.github/workflows/android.yml)
 - Gera `version.json`, corpo da release e marcador `PLANNER_UPDATE_JSON` com o `sha256` do APK, e valida o marcador contra o arquivo antes de publicar.
 - Publica o APK como artifact da execução em qualquer branch.
 - Atualiza a release contínua `android-latest` somente em `main`, tags `v*` ou execução manual.
+
+### CI, segurança e manutenção
+
+- **CI checks** (`.github/workflows/ci.yml`): roda em pull requests e pushes na `main`, com permissões somente leitura, `tsc --noEmit`, verificação de mídia e build web.
+- **CodeQL** (`.github/workflows/codeql.yml`): análise de segurança JavaScript/TypeScript em push/PR na `main` e semanalmente.
+- **Dependabot** (`.github/dependabot.yml`): atualizações semanais para npm, GitHub Actions e Gradle.
+- **Verificação de mídia** (`scripts/verify-media.mjs`): valida assinatura, dimensões, blocos CRC e truncamento de PNG, JPEG, GIF, WebP, SVG e ICO. Impede que imagens corrompidas voltem ao repositório.
+- **Proteção recomendada do repositório** (configurar em Settings → Branches/Rulesets): exigir PR e revisão, exigir checks `CI checks` e `CodeQL`, bloquear force push e exigir branches atualizadas antes do merge.
 
 ---
 
@@ -151,12 +161,22 @@ src/                     App web/React (PWA)
     alarmSync.ts         Sincronização de alarmes com servidor Web Push (web)
   server/                Persistência e scheduler de Web Push do servidor Node
 api/                     Endpoints Express (Web Push, segurança, calendário)
+scripts/                 Verificação de mídia e scripts de apoio
 public/                  Assets PWA e service worker
 android/                 Projeto Android Capacitor (MainActivity + AppUpdaterPlugin nativo com verificação de SHA-256/assinatura)
 .github/workflows/       CI que gera e publica o APK
 ```
 
-Documentação complementar: [`DESIGN.md`](DESIGN.md), [`CHANGELOG.md`](CHANGELOG.md), [`system_map.json`](system_map.json), [`Notificações.md`](Notificações.md), [`STANDALONE_OFFLINE_SYNC_GUIDE.md`](STANDALONE_OFFLINE_SYNC_GUIDE.md).
+Documentação complementar: [`DESIGN.md`](DESIGN.md), [`CHANGELOG.md`](CHANGELOG.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`system_map.json`](system_map.json), [`Notificações.md`](Notificações.md), [`STANDALONE_OFFLINE_SYNC_GUIDE.md`](STANDALONE_OFFLINE_SYNC_GUIDE.md).
+
+---
+
+## Licença e governança
+
+- Licença: [MIT](LICENSE).
+- Contribuições: [CONTRIBUTING.md](CONTRIBUTING.md), templates de issue e PR em `.github/`.
+- Segurança: [SECURITY.md](SECURITY.md) — reporte vulnerabilidades em privado.
+- As telas secundárias são carregadas sob demanda (`React.lazy`), reduzindo o bundle inicial do WebView Android.
 
 ---
 

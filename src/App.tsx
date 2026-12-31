@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { 
   Menu, 
   X, 
@@ -24,28 +24,28 @@ import { type LifeSummaryState, defaultState, mergeWithDefaults } from './utils/
 import { DynamicNotch, NotchNotification } from './components/DynamicNotch';
 import { AutoPromptSchedule, AgentConversation } from './types';
 
-// All primary views preloaded so that tab switching is 100% instant without loading states
+// First screen and shared shell are eager; secondary tabs are split into lazy chunks
+// so the Android WebView opens faster and uses less memory.
 import DashboardView from './components/DashboardView';
 import LockScreen from './components/LockScreen';
 import { AuthModal } from './components/AuthModal';
-import ChecklistView from './components/ChecklistView';
-import FinancesView from './components/FinancesView';
-import RoutineView from './components/RoutineView';
-import GoalsView from './components/GoalsView';
-import CalendarView from './components/CalendarView';
-import DocumentsView from './components/DocumentsView';
-import NotesView from './components/NotesView';
-import SettingsView from './components/SettingsView';
-import ProfileView from './components/ProfileView';
-import LifeSummaryView from './components/LifeSummaryView';
-import HabitsTrackerView from './components/HabitsTrackerView';
-import AnuaisView from './components/AnuaisView';
-import RemindersView from './components/RemindersView';
-import ProjetosView from './components/ProjetosView';
-import { AgentesView } from './components/AgentesView';
 import StreakHubModal from './components/StreakHubModal';
 import { LeagueRankingModal } from './components/LeagueRankingModal';
-import { LeagueRankingView } from './components/LeagueRankingView';
+
+const ChecklistView = lazy(() => import('./components/ChecklistView'));
+const FinancesView = lazy(() => import('./components/FinancesView'));
+const GoalsView = lazy(() => import('./components/GoalsView'));
+const CalendarView = lazy(() => import('./components/CalendarView'));
+const DocumentsView = lazy(() => import('./components/DocumentsView'));
+const NotesView = lazy(() => import('./components/NotesView'));
+const SettingsView = lazy(() => import('./components/SettingsView'));
+const ProfileView = lazy(() => import('./components/ProfileView'));
+const LifeSummaryView = lazy(() => import('./components/LifeSummaryView'));
+const AnuaisView = lazy(() => import('./components/AnuaisView'));
+const RemindersView = lazy(() => import('./components/RemindersView'));
+const ProjetosView = lazy(() => import('./components/ProjetosView'));
+const AgentesView = lazy(() => import('./components/AgentesView').then((m) => ({ default: m.AgentesView })));
+const LeagueRankingView = lazy(() => import('./components/LeagueRankingView').then((m) => ({ default: m.LeagueRankingView })));
 import { CinematicBackground, BackgroundAtmosphereMode, BackgroundAtmosphereIntensity } from './components/CinematicBackground';
 import { saveToSupabase, loadFromSupabase, loadMetadataFromSupabase, getSupabaseClient, subscribeToCrossTabSync } from './lib/supabase';
 import { getOrCreateDeviceId } from './lib/devices';
@@ -4564,7 +4564,15 @@ export default function App() {
               }
               className="w-full"
             >
-              {renderTabContent()}
+              <Suspense
+                fallback={
+                  <div className="flex items-center justify-center py-24 text-xs font-mono text-zinc-500">
+                    Carregando tela...
+                  </div>
+                }
+              >
+                {renderTabContent()}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </div>

@@ -1,0 +1,64 @@
+name: Bug report
+description: Reporte um problema no Planner web ou Android
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por reportar. **Não inclua dados pessoais, tokens, senhas ou capturas com informações sensíveis.**
+        Para falhas de segurança, use o canal privado descrito em SECURITY.md.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Plataforma
+      options:
+        - APK Android
+        - Web/PWA
+        - Ambos
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versão do app
+      description: "Veja em Configurações ou no nome do APK (ex.: 1.1.0.10)."
+      placeholder: "1.1.0.10"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Abri a tela...
+        2. Toquei em...
+        3. O app...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Resultado atual
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Informações adicionais
+      description: Aparelho, versão do Android, navegador, logs (sem dados sensíveis).
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Antes de enviar
+      options:
+        - label: Removi dados pessoais, tokens e senhas deste relato.
+          required: true
+        - label: Não é uma falha de segurança (nesse caso usei o canal privado).
+          required: true

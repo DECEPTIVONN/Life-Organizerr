@@ -1,0 +1,5 @@
+# Mudanças no workflow, Android e scripts de release precisam de revisão do mantenedor.
+/.github/ @DECEPTIVONN
+/android/ @DECEPTIVONN
+/scripts/ @DECEPTIVONN
+/package.json @DECEPTIVONN

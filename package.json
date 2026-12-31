@@ -9,6 +9,7 @@
     "start": "NODE_ENV=production node dist/server.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "media:check": "node scripts/verify-media.mjs",
     "cap:build": "vite build",
     "cap:add": "npx cap add android",
     "cap:sync": "vite build && npx cap sync android",
