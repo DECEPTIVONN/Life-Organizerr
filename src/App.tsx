@@ -1970,13 +1970,14 @@ export default function App() {
   const isInitialLoadCompleteRef = useRef(false);
   const remoteHadMeaningfulRef = useRef(false);
   const loadedFromRemoteRef = useRef(false);
-  const [hadLocalDataAtBoot] = useState<boolean>(() => {
+  const hadLocalDataAtBootInitial = (() => {
     try {
       return !!(localStorage.getItem('mbc_dailyTasks') || localStorage.getItem('mbc_calendarNotes') || localStorage.getItem('mbc_goals'));
     } catch (e) {
       return false;
     }
-  });
+  })();
+  const hadLocalDataAtBootRef = useRef<boolean>(hadLocalDataAtBootInitial);
   const [showSyncToast, setShowSyncToast] = useState(false);
 
   // Auto-close sync toast after 5s
@@ -2871,18 +2872,51 @@ export default function App() {
         if (remoteRecord && remoteRecord.data && isSubscribed) {
           // Do not overwrite local data with an empty remote record (prevents data reset on login/account switch)
           if (hasMeaningfulData(remoteRecord.data)) {
-            // Merge any daily records (Meu Dia) present in the local offline snapshot
+            // Merge any daily records (Meu Dia) present in local/offline sources
             // but missing from the cloud row, to avoid losing records after a partial wipe.
             try {
-              const offlineSnapshot = await loadOfflineSnapshot(`latest_${syncKey}`);
-              if (offlineSnapshot && Array.isArray(offlineSnapshot.calendarNotes) && Array.isArray(remoteRecord.data.calendarNotes)) {
-                const remoteDates = new Set(remoteRecord.data.calendarNotes.map((n: any) => n?.date));
-                const extras = offlineSnapshot.calendarNotes.filter((n: any) => n?.date && !remoteDates.has(n.date));
-                if (extras.length > 0) {
-                  remoteRecord.data = { ...remoteRecord.data, calendarNotes: [...remoteRecord.data.calendarNotes, ...extras] };
+              const sources: any[] = [];
+              try { const snap = await loadOfflineSnapshot(`latest_${syncKey}`); if (snap) sources.push(snap); } catch (e) {}
+              try {
+                const raw = localStorage.getItem('mbc_calendarNotes');
+                if (raw) sources.push({ calendarNotes: JSON.parse(raw) });
+              } catch (e) {}
+              try { sources.push({ calendarNotes: (latestStateRef.current as any)?.calendarNotes }); } catch (e) {}
+              // Also scan IndexedDB mutation queue payloads for this key.
+              try {
+                const { getAllMutations } = await import('./lib/indexedDbQueue');
+                const muts = await getAllMutations();
+                for (const m of muts) {
+                  if (String(m.syncKey || '').toUpperCase() === String(syncKey).toUpperCase() && m.payload?.calendarNotes) {
+                    sources.push({ calendarNotes: m.payload.calendarNotes });
+                  }
                 }
-              } else if (offlineSnapshot && Array.isArray(offlineSnapshot.calendarNotes) && !Array.isArray(remoteRecord.data.calendarNotes)) {
-                remoteRecord.data = { ...remoteRecord.data, calendarNotes: offlineSnapshot.calendarNotes };
+              } catch (e) {}
+
+              const merged: any[] = Array.isArray(remoteRecord.data.calendarNotes) ? [...remoteRecord.data.calendarNotes] : [];
+              const byDate = new Map<string, any>();
+              for (const n of merged) { if (n?.date) byDate.set(n.date, n); }
+              for (const src of sources) {
+                const arr = Array.isArray(src?.calendarNotes) ? src.calendarNotes : [];
+                for (const n of arr) {
+                  if (!n?.date) continue;
+                  const existing = byDate.get(n.date);
+                  if (!existing) {
+                    merged.push(n);
+                    byDate.set(n.date, n);
+                  } else {
+                    // Keep the richer record (more checklist items / text).
+                    const score = (x: any) => (Array.isArray(x?.checklist) ? x.checklist.length : 0) + (x?.journalText?.length || 0) + (x?.gratitudeText?.length || 0) + (x?.prayerText?.length || 0);
+                    if (score(n) > score(existing)) {
+                      const idx = merged.indexOf(existing);
+                      if (idx >= 0) merged[idx] = n;
+                      byDate.set(n.date, n);
+                    }
+                  }
+                }
+              }
+              if (merged.length > (Array.isArray(remoteRecord.data.calendarNotes) ? remoteRecord.data.calendarNotes.length : 0)) {
+                remoteRecord.data = { ...remoteRecord.data, calendarNotes: merged };
               }
             } catch (e) {}
             if (remoteRecord.updated_at) {
@@ -2895,12 +2929,36 @@ export default function App() {
             if (isInitial) {
               remoteHadMeaningfulRef.current = true;
               loadedFromRemoteRef.current = true;
-              await clearAllMutations();
+              // Keep mutations for recovery; do not wipe the queue.
             }
           }
         } else if (isInitial) {
           const offlineSnapshot = await loadOfflineSnapshot(`latest_${syncKey}`);
           if (offlineSnapshot && isSubscribed && hasMeaningfulData(offlineSnapshot)) {
+            // Merge any daily records from localStorage/mutations before applying.
+            try {
+              const extras: any[] = [];
+              try { const raw = localStorage.getItem('mbc_calendarNotes'); if (raw) extras.push({ calendarNotes: JSON.parse(raw) }); } catch (e) {}
+              try {
+                const { getAllMutations } = await import('./lib/indexedDbQueue');
+                const muts = await getAllMutations();
+                for (const m of muts) {
+                  if (String(m.syncKey || '').toUpperCase() === String(syncKey).toUpperCase() && m.payload?.calendarNotes) {
+                    extras.push({ calendarNotes: m.payload.calendarNotes });
+                  }
+                }
+              } catch (e) {}
+              const base = Array.isArray(offlineSnapshot.calendarNotes) ? [...offlineSnapshot.calendarNotes] : [];
+              const byDate = new Map<string, any>();
+              for (const n of base) if (n?.date) byDate.set(n.date, n);
+              for (const src of extras) {
+                for (const n of (Array.isArray(src.calendarNotes) ? src.calendarNotes : [])) {
+                  if (!n?.date) continue;
+                  if (!byDate.has(n.date)) { base.push(n); byDate.set(n.date, n); }
+                }
+              }
+              offlineSnapshot.calendarNotes = base;
+            } catch (e) {}
             applyIncomingData(offlineSnapshot);
             if (isInitial) { remoteHadMeaningfulRef.current = true; loadedFromRemoteRef.current = true; }
           }
@@ -3052,7 +3110,7 @@ export default function App() {
     // Safety: never overwrite the cloud with a fresh/default state from a device that
     // never successfully loaded remote data. This prevents data loss when a device
     // logs in without Supabase configured or with an empty local cache.
-    if (!loadedFromRemoteRef.current && !hadLocalDataAtBoot) return;
+    if (!loadedFromRemoteRef.current && !hadLocalDataAtBootRef.current) return;
 
     // If this render was triggered by applying an incoming remote update, do not push back to avoid infinite loops
     if (isApplyingRemoteUpdateRef.current) {
@@ -3131,6 +3189,17 @@ export default function App() {
 
     const performSync = async () => {
       if (isApplyingRemoteUpdateRef.current) return;
+
+      // Guard against stale overwrites: if the cloud is newer than what we last saw,
+      // pull first instead of pushing.
+      try {
+        const meta = await loadMetadataFromSupabase(syncKey);
+        if (meta?.updated_at && lastRemoteUpdatedAtRef.current && meta.updated_at > lastRemoteUpdatedAtRef.current) {
+          // Cloud is newer: skip push, a background poll will pull it.
+          setSyncStatus('synced');
+          return;
+        }
+      } catch (e) {}
 
       try {
         const nowIso = new Date().toISOString();
@@ -3246,13 +3315,33 @@ export default function App() {
   const connectSyncKey = async (key: string) => {
     const trimmed = key.trim().toUpperCase();
     if (!trimmed) return;
-    
+
     setSyncStatus('syncing');
     try {
       setIsInitialLoadComplete(false);
       isInitialLoadCompleteRef.current = false;
       remoteHadMeaningfulRef.current = false;
       loadedFromRemoteRef.current = false;
+      hadLocalDataAtBootRef.current = false;
+      // Reset in-memory data so a stale account's data never leaks into the new session.
+      // Remote hydration (checkRemoteData) will repopulate from the cloud/local snapshot.
+      setDailyTasks([]);
+      setCalendarNotes([]);
+      setGoals([]);
+      setTimelines([]);
+      setFinances([]);
+      setRoutine([]);
+      setNotes([]);
+      setHabits([]);
+      setProjects([]);
+      setReminders([]);
+      setMonthlyReviews([]);
+      setWeeklyReviews([]);
+      setDocuments([]);
+      setBookTracker([]);
+      setBibleTracker([]);
+      lastSyncedStateRef.current = '';
+      lastRemoteUpdatedAtRef.current = null;
       setSyncKey(trimmed);
       localStorage.setItem('mbc_sync_key', trimmed);
       setSyncReloadNonce((n) => n + 1);

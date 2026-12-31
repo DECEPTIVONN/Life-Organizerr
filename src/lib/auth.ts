@@ -386,26 +386,46 @@ export async function loginWithGoogleProfile(
         // Search auth_sync records bound to this email for a key with data
         const client = getSupabaseClient();
         if (client) {
-          const { data } = await client
-            .from('user_sync')
-            .select('sync_key, data')
-            .filter('sync_key', 'like', 'auth_sync:%')
-            .limit(1000);
-          if (Array.isArray(data)) {
-            const candidates = data
-              .filter((row: any) => row?.data?.email?.toLowerCase?.() === cleanEmail)
-              .map((row: any) => String(row.sync_key || '').replace(/^auth_sync:/i, '').trim().toUpperCase())
-              .filter(Boolean);
-            for (const cand of candidates) {
-              try {
-                const candRec = await loadFromSupabase(cand);
-                if (candRec?.data && hasMeaningfulData(candRec.data)) {
-                  syncKey = cand;
-                  username = existingAcc.username || cleanEmail.split('@')[0];
-                  break;
+          const candidates = new Set<string>();
+          try {
+            const { data } = await client
+              .from('user_sync')
+              .select('sync_key, data')
+              .filter('sync_key', 'like', 'auth_sync:%')
+              .limit(1000);
+            if (Array.isArray(data)) {
+              for (const row of data) {
+                if (row?.data?.email?.toLowerCase?.() === cleanEmail) {
+                  candidates.add(String(row.sync_key || '').replace(/^auth_sync:/i, '').trim().toUpperCase());
                 }
-              } catch (e) {}
+              }
             }
+          } catch (e) {}
+          // Also scan auth_account rows in the cloud for this email.
+          try {
+            const { data } = await client
+              .from('user_sync')
+              .select('sync_key, data')
+              .filter('sync_key', 'like', 'auth_account:%')
+              .limit(1000);
+            if (Array.isArray(data)) {
+              for (const row of data) {
+                if (row?.data?.email?.toLowerCase?.() === cleanEmail && row?.data?.syncKey) {
+                  candidates.add(String(row.data.syncKey).trim().toUpperCase());
+                }
+              }
+            }
+          } catch (e) {}
+          for (const cand of candidates) {
+            if (!cand) continue;
+            try {
+              const candRec = await loadFromSupabase(cand);
+              if (candRec?.data && hasMeaningfulData(candRec.data)) {
+                syncKey = cand;
+                username = existingAcc.username || cleanEmail.split('@')[0];
+                break;
+              }
+            } catch (e) {}
           }
         }
         if (!syncKey) {
