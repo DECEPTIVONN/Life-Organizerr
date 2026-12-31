@@ -41,6 +41,7 @@ import {
 } from '../lib/auth';
 import { saveGoogleOAuthTokens } from '../utils/googleToken';
 import { startNativeGoogleOAuth } from '../utils/googleOAuth';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -359,6 +360,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     try {
       const res = await loginWithSyncKey(linkSyncKeyInput);
       if (res.ok && res.user) {
+        if (res.warning) {
+          console.warn('Sync key login warning:', res.warning);
+        }
         onSuccess(res.user, rememberMe);
       } else {
         setErrorMsg(res.message || 'Chave de sincronização inválida.');
@@ -607,6 +611,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                       placeholder="Ex: @usuario ou MBC-..."
                       className="w-full px-3 py-2 bg-[#09090b] border border-zinc-700/80 rounded-xl text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-zinc-500"
                     />
+                    {!isSupabaseConfigured() && (
+                      <div className="p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-xl text-[10px] text-amber-300 leading-snug">
+                        Supabase não configurado neste aparelho. Configure URL e Anon Key em Configurações → Segurança e Sincronização para baixar seus dados da nuvem.
+                      </div>
+                    )}
                     <p className="text-[10px] text-zinc-500 leading-tight">
                       Você pode vincular a chave e entrar sem usar o Google. O Google é opcional.
                     </p>

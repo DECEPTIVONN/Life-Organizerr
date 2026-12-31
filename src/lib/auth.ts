@@ -1,10 +1,18 @@
-import { loadFromSupabase, saveToSupabase, getSupabaseClient } from './supabase';
-
-function hasMeaningfulData(data: any): boolean {
-  if (!data || typeof data !== 'object') return false;
-  const fields = ['dailyTasks', 'goals', 'timelines', 'finances', 'routine', 'calendarNotes', 'monthlyReviews', 'weeklyReviews', 'documents', 'notes', 'bookTracker', 'bibleTracker', 'habits', 'gridRoutine', 'customCards', 'projects', 'reminders', 'masterTemplates'];
-  return fields.some((f) => Array.isArray(data[f]) && data[f].length > 0);
-}
+import {
+  loadFromSupabase,
+  loadFromSupabaseDetailed,
+  saveToSupabase,
+  saveToSupabaseDetailed,
+  getSupabaseClient,
+  isSupabaseConfigured
+} from './supabase';
+import {
+  hasMeaningfulData,
+  scoreSyncData,
+  isBetterSyncCandidate,
+  mergeSyncPayloads
+} from './syncData';
+import { loadOfflineSnapshot } from './indexedDbQueue';
 import {
   sanitizeInput,
   isSqlInjectionPattern,
@@ -20,6 +28,46 @@ export interface AuthUser {
   syncKey: string;
   photo?: string;
   provider: 'email' | 'google' | 'qr' | 'test';
+  isSyntheticProfile?: boolean;
+}
+
+/**
+ * Evaluates candidate sync keys using the shared richness score and updated_at tie-breaker.
+ * Keeps `preferredKey` first so exact ties preserve the user's chosen key.
+ */
+async function pickBestSyncKey(
+  candidates: Iterable<string>,
+  preferredKey: string
+): Promise<{ key: string; score: number; updatedAt?: string; data?: any }> {
+  const cleanPreferred = String(preferredKey || '').trim().toUpperCase();
+  const ordered = Array.from(
+    new Set([
+      ...(cleanPreferred ? [cleanPreferred] : []),
+      ...Array.from(candidates).map((c) => String(c || '').trim().toUpperCase()).filter(Boolean)
+    ])
+  );
+
+  let bestKey = cleanPreferred || ordered[0] || '';
+  let bestScore = -1;
+  let bestUpdatedAt: string | undefined;
+  let bestData: any;
+
+  for (const key of ordered) {
+    try {
+      const rec = await loadFromSupabase(key);
+      if (rec?.data) {
+        const sc = scoreSyncData(rec.data);
+        if (isBetterSyncCandidate(sc, rec.updated_at, bestScore, bestUpdatedAt)) {
+          bestScore = sc;
+          bestKey = key;
+          bestUpdatedAt = rec.updated_at;
+          bestData = rec.data;
+        }
+      }
+    } catch (e) {}
+  }
+
+  return { key: bestKey, score: bestScore, updatedAt: bestUpdatedAt, data: bestData };
 }
 
 export interface QrLoginSession {
@@ -249,11 +297,44 @@ export async function loginWithEmailOrUsername(
 
   // Check if identifier is a Sync Key (MBC-...)
   if (cleanId.toUpperCase().startsWith('MBC-')) {
-    const registryRaw = localStorage.getItem('mbc_registered_accounts_dict') || '{}';
-    const dict = JSON.parse(registryRaw);
-    const foundBySync = Object.values(dict).find((acc: any) => acc.syncKey?.toUpperCase() === cleanId.toUpperCase()) as any;
-    if (foundBySync) {
-      targetEmail = foundBySync.email;
+    const cleanSync = cleanId.toUpperCase();
+    try {
+      const registryRaw = localStorage.getItem('mbc_registered_accounts_dict') || '{}';
+      const dict = JSON.parse(registryRaw);
+      const foundBySync = Object.values(dict).find((acc: any) => String(acc?.syncKey || '').toUpperCase() === cleanSync) as any;
+      if (foundBySync?.email) {
+        targetEmail = foundBySync.email;
+      }
+    } catch (e) {}
+
+    // Cloud lookup via auth_sync:<KEY>
+    if (!targetEmail.includes('@')) {
+      try {
+        const lookup = await loadAuthRecord(`auth_sync:${cleanSync}`);
+        if (lookup?.email) {
+          targetEmail = lookup.email;
+        }
+      } catch (e) {}
+    }
+
+    // Cloud scan fallback across auth_account:* records
+    if (!targetEmail.includes('@')) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          const { data } = await client
+            .from('user_sync')
+            .select('data')
+            .filter('sync_key', 'like', 'auth_account:%')
+            .limit(1000);
+          if (Array.isArray(data)) {
+            const found = data.find((row: any) => String(row?.data?.syncKey || '').trim().toUpperCase() === cleanSync);
+            if (found?.data?.email) {
+              targetEmail = found.data.email;
+            }
+          }
+        }
+      } catch (e) {}
     }
   }
 
@@ -298,6 +379,12 @@ export async function loginWithEmailOrUsername(
 
   if (!accRecord) {
     recordFailedLoginAttempt();
+    if (!isSupabaseConfigured()) {
+      return {
+        ok: false,
+        message: 'Conta não encontrada localmente e o Supabase não está configurado neste dispositivo. Configure a nuvem em Configurações > Sincronização ou use sua chave diretamente.'
+      };
+    }
     return { ok: false, message: 'Conta não encontrada. Verifique os dados ou recupere a senha.' };
   }
 
@@ -348,28 +435,10 @@ export async function loginWithEmailOrUsername(
       }
     }
   } catch (e) {}
-  // Score candidates
-  let bestKey = resolvedSyncKey;
-  let bestScore = -1;
-  const scoreKey = async (k: string): Promise<number> => {
-    try {
-      const rec = await loadFromSupabase(k);
-      if (rec?.data && hasMeaningfulData(rec.data)) {
-        const d = rec.data;
-        return (Array.isArray(d.calendarNotes) ? d.calendarNotes.length : 0) * 10
-          + (Array.isArray(d.dailyTasks) ? d.dailyTasks.length : 0)
-          + (Array.isArray(d.goals) ? d.goals.length : 0);
-      }
-    } catch (e) {}
-    return -1;
-  };
-  for (const c of candSet) {
-    if (!c) continue;
-    const sc = await scoreKey(c);
-    if (sc > bestScore) { bestScore = sc; bestKey = c; }
-  }
-  if (bestKey && bestKey !== resolvedSyncKey) {
-    resolvedSyncKey = bestKey;
+  // Score candidates using shared richness + recency tie-breaker
+  const best = await pickBestSyncKey(candSet, resolvedSyncKey);
+  if (best.key && best.score >= 0 && best.key !== resolvedSyncKey) {
+    resolvedSyncKey = best.key;
     try {
       accRecord.syncKey = resolvedSyncKey;
       await saveAuthRecord(`auth_account:${accRecord.email}`, accRecord);
@@ -486,33 +555,11 @@ export async function loginWithGoogleProfile(
   }
 
   if (!syncKey && candidates.size > 0) {
-    // Pick the candidate key that holds the most meaningful data.
-    let bestKey = '';
-    let bestScore = -1;
-    const scoreKey = async (k: string): Promise<number> => {
-      try {
-        const rec = await loadFromSupabase(k);
-        if (rec?.data && hasMeaningfulData(rec.data)) {
-          const d = rec.data;
-          return (Array.isArray(d.calendarNotes) ? d.calendarNotes.length : 0) * 10
-            + (Array.isArray(d.dailyTasks) ? d.dailyTasks.length : 0)
-            + (Array.isArray(d.goals) ? d.goals.length : 0)
-            + (Array.isArray(d.notes) ? d.notes.length : 0)
-            + (Array.isArray(d.habits) ? d.habits.length : 0);
-        }
-      } catch (e) {}
-      return -1;
-    };
-    for (const c of candidates) {
-      if (!c) continue;
-      const sc = await scoreKey(c);
-      if (sc > bestScore) {
-        bestScore = sc;
-        bestKey = c;
-      }
-    }
-    if (bestKey) {
-      syncKey = bestKey;
+    // Pick the candidate key that holds the most meaningful data (shared scoring + recency tie-break).
+    const preferred = existingAcc?.syncKey ? String(existingAcc.syncKey).trim().toUpperCase() : '';
+    const best = await pickBestSyncKey(candidates, preferred);
+    if (best.key && best.score >= 0) {
+      syncKey = best.key;
       username = existingAcc?.username || cleanEmail.split('@')[0].replace(/[^a-z0-9_]/g, '');
     }
   }
@@ -748,11 +795,17 @@ export async function authorizeQrLoginSession(
  */
 export async function loginWithSyncKey(
   syncKey: string
-): Promise<{ ok: boolean; user?: AuthUser; message?: string }> {
+): Promise<{ ok: boolean; user?: AuthUser; message?: string; warning?: string; migratedUpdatedAt?: string }> {
   const cleanKey = String(syncKey || '').trim().toUpperCase();
   if (!cleanKey || cleanKey === 'USUARIO_UNICO') {
     return { ok: false, message: 'Informe uma chave de sincronização válida.' };
   }
+
+  const supabaseReady = isSupabaseConfigured();
+  let localSnapshot: any = null;
+  try {
+    localSnapshot = await loadOfflineSnapshot(`latest_${cleanKey}`);
+  } catch (e) {}
 
   // Collect candidate sync keys that might hold this user's data.
   const candidates = new Set<string>();
@@ -773,61 +826,60 @@ export async function loginWithSyncKey(
   } catch (e) {}
 
   // 2. Cloud scan for an account record whose syncKey matches the entered key
-  try {
-    const client = getSupabaseClient();
-    if (client) {
-      const { data } = await client
-        .from('user_sync')
-        .select('data')
-        .filter('sync_key', 'like', 'auth_account:%')
-        .limit(1000);
-      if (Array.isArray(data)) {
-        const found = data.find((row: any) => String(row?.data?.syncKey || '').trim().toUpperCase() === cleanKey);
-        if (found?.data) {
-          if (!accountRecord) accountRecord = found.data;
-          if (found.data.email) {
-            // keep accountRecord consistent
-            if (!accountRecord.email) accountRecord = found.data;
-          }
-        }
-      }
-    }
-  } catch (e) {}
-
-  // If we now know the email, scan the cloud for any other sync keys bound to it.
-  const knownEmail = accountRecord?.email ? String(accountRecord.email).toLowerCase().trim() : '';
-  if (knownEmail) {
+  if (supabaseReady) {
     try {
       const client = getSupabaseClient();
       if (client) {
         const { data } = await client
           .from('user_sync')
-          .select('sync_key, data')
-          .filter('sync_key', 'like', 'auth_sync:%')
-          .limit(1000);
-        if (Array.isArray(data)) {
-          for (const row of data) {
-            if (String(row?.data?.email || '').toLowerCase().trim() === knownEmail) {
-              const k = String(row.sync_key || '').replace(/^auth_sync:/i, '').trim().toUpperCase();
-              if (k) candidates.add(k);
-            }
-          }
-        }
-        const { data: d2 } = await client
-          .from('user_sync')
           .select('data')
           .filter('sync_key', 'like', 'auth_account:%')
           .limit(1000);
-        if (Array.isArray(d2)) {
-          for (const row of d2) {
-            if (String(row?.data?.email || '').toLowerCase().trim() === knownEmail && row?.data?.syncKey) {
-              candidates.add(String(row.data.syncKey).trim().toUpperCase());
-            }
+        if (Array.isArray(data)) {
+          const found = data.find((row: any) => String(row?.data?.syncKey || '').trim().toUpperCase() === cleanKey);
+          if (found?.data && (!accountRecord || !accountRecord.email)) {
+            accountRecord = found.data;
           }
         }
       }
     } catch (e) {}
-    // local registries
+  }
+
+  // If we now know the email, scan the cloud & local registries for any other sync keys bound to it.
+  const knownEmail = accountRecord?.email ? String(accountRecord.email).toLowerCase().trim() : '';
+  if (knownEmail) {
+    if (supabaseReady) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          const { data } = await client
+            .from('user_sync')
+            .select('sync_key, data')
+            .filter('sync_key', 'like', 'auth_sync:%')
+            .limit(1000);
+          if (Array.isArray(data)) {
+            for (const row of data) {
+              if (String(row?.data?.email || '').toLowerCase().trim() === knownEmail) {
+                const k = String(row.sync_key || '').replace(/^auth_sync:/i, '').trim().toUpperCase();
+                if (k) candidates.add(k);
+              }
+            }
+          }
+          const { data: d2 } = await client
+            .from('user_sync')
+            .select('data')
+            .filter('sync_key', 'like', 'auth_account:%')
+            .limit(1000);
+          if (Array.isArray(d2)) {
+            for (const row of d2) {
+              if (String(row?.data?.email || '').toLowerCase().trim() === knownEmail && row?.data?.syncKey) {
+                candidates.add(String(row.data.syncKey).trim().toUpperCase());
+              }
+            }
+          }
+        }
+      } catch (e) {}
+    }
     try {
       const registryRaw = localStorage.getItem('mbc_registered_accounts_dict') || '{}';
       const dict = JSON.parse(registryRaw);
@@ -867,44 +919,53 @@ export async function loginWithSyncKey(
     } catch (e) {}
   }
 
-  // Pick the candidate key that actually holds meaningful data (most records wins).
-  // Prefer the entered key when it has data or when no candidate has data.
-  let chosenKey = cleanKey;
-  let bestScore = -1;
-  const scoreKey = async (k: string): Promise<number> => {
-    try {
-      const rec = await loadFromSupabase(k);
-      if (rec?.data && hasMeaningfulData(rec.data)) {
-        const d = rec.data;
-        return (Array.isArray(d.calendarNotes) ? d.calendarNotes.length : 0) * 10
-          + (Array.isArray(d.dailyTasks) ? d.dailyTasks.length : 0)
-          + (Array.isArray(d.goals) ? d.goals.length : 0)
-          + (Array.isArray(d.notes) ? d.notes.length : 0)
-          + (Array.isArray(d.habits) ? d.habits.length : 0);
-      }
-    } catch (e) {}
-    return -1;
-  };
-
-  const candidateList = [cleanKey, ...Array.from(candidates).filter((c) => c && c !== cleanKey)];
-  for (const c of candidateList) {
-    const sc = await scoreKey(c);
-    if (sc > bestScore) {
-      bestScore = sc;
-      chosenKey = c;
-    }
+  // If Supabase is NOT configured and there is no local account/snapshot for this key,
+  // fail explicitly instead of silently logging into a generic empty state.
+  if (!supabaseReady && !accountRecord && !hasMeaningfulData(localSnapshot)) {
+    return {
+      ok: false,
+      message: 'Supabase não está configurado neste dispositivo. Configure a URL e a Anon Key do Supabase nas variáveis do build (ou em Configurações > Sincronização) para buscar os dados desta chave.'
+    };
   }
 
-  // If the chosen key differs from the entered one and holds data, migrate that data
-  // to the entered key so the entered key becomes authoritative (no orphaned data).
-  if (chosenKey !== cleanKey && bestScore >= 0) {
-    try {
-      const rec = await loadFromSupabase(chosenKey);
-      if (rec?.data) {
-        await saveToSupabase(cleanKey, rec.data);
-        chosenKey = cleanKey;
+  // Pick the candidate key that actually holds meaningful data (shared scoring + recency tie-break).
+  // Prefer the entered key on exact ties.
+  let chosenKey = cleanKey;
+  let migratedUpdatedAt: string | undefined;
+  let warning: string | undefined;
+
+  if (supabaseReady) {
+    const best = await pickBestSyncKey(candidates, cleanKey);
+    const bestKey = best.key || cleanKey;
+
+    if (bestKey !== cleanKey && best.score >= 0 && best.data) {
+      // Non-destructive migration: merge chosenKey data with any data already under cleanKey
+      // instead of blindly overwriting cleanKey.
+      try {
+        const targetRes = await loadFromSupabaseDetailed(cleanKey);
+        const mergedPayload = targetRes.record?.data
+          ? mergeSyncPayloads(best.data, targetRes.record.data, 'union').data
+          : best.data;
+        const saveRes = await saveToSupabaseDetailed(cleanKey, mergedPayload);
+        if (saveRes.ok) {
+          migratedUpdatedAt = saveRes.updatedAt;
+          try { localStorage.setItem('mbc_last_remote_updated_at', saveRes.updatedAt); } catch (e) {}
+          chosenKey = cleanKey;
+        } else {
+          // If migration write failed, keep pointing at the richer key so no data is lost.
+          chosenKey = bestKey;
+        }
+      } catch (e) {
+        chosenKey = bestKey;
       }
-    } catch (e) {}
+    } else {
+      chosenKey = cleanKey;
+      if (best.score < 0 && !hasMeaningfulData(localSnapshot)) {
+        warning = 'Nenhum dado encontrado na nuvem para esta chave ainda. Verifique se a chave está correta ou se o Supabase aponta para o mesmo projeto do PC.';
+      }
+    }
+  } else {
+    warning = 'Supabase não configurado: operando apenas com dados locais deste dispositivo.';
   }
 
   // Repair the account record to point at the chosen key.
@@ -927,22 +988,26 @@ export async function loginWithSyncKey(
       provider: (accountRecord.provider as any) || 'email'
     };
   } else {
-    // No existing account found; allow entering with the key but keep a neutral profile
+    // Do not fabricate a fake account e-mail; mark explicitly as a sync-key-only profile.
     const username = cleanKey.replace(/^MBC-/, '').split('-')[0].toLowerCase() || 'usuario';
     authUser = {
-      email: `${username}@lifeorganizer.app`,
+      email: '',
       username,
       name: username,
       syncKey: chosenKey,
-      provider: 'email'
+      provider: 'email',
+      isSyntheticProfile: true
     };
+    if (!warning) {
+      warning = 'Nenhum cadastro de e-mail vinculado a esta chave foi encontrado; entrando apenas com os dados da chave.';
+    }
   }
 
   try {
     localStorage.setItem('mbc_sync_key', chosenKey);
   } catch (e) {}
 
-  return { ok: true, user: authUser };
+  return { ok: true, user: authUser, warning, migratedUpdatedAt };
 }
 
 /**

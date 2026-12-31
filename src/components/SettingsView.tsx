@@ -71,7 +71,7 @@ import { THEME_PRESETS, applyThemeColor, applyDarkBackgroundStyle } from '../uti
 import type { BackgroundAtmosphereMode, BackgroundAtmosphereIntensity } from './CinematicBackground';
 import { motion, AnimatePresence } from 'motion/react';
 import QRCode from 'qrcode';
-import { setSupabaseConfig, testSupabaseConnection } from '../lib/supabase';
+import { setSupabaseConfig, testSupabaseConnection, isSupabaseConfigured, getSupabaseConfigSource } from '../lib/supabase';
 import { authorizeQrLoginSession, createQrLoginSession, checkQrLoginSessionStatus, QrLoginSession } from '../lib/auth';
 import { saveGoogleOAuthTokens, clearGoogleOAuthSession, refreshGoogleAccessToken, getValidGoogleAccessToken } from '../utils/googleToken';
 import { startNativeGoogleOAuth } from '../utils/googleOAuth';
@@ -403,6 +403,7 @@ export default function SettingsView({
   const [supabaseAnonKey, setSupabaseAnonKey] = useState(() => localStorage.getItem('mbc_supabase_anon_key') || '');
   const [supabaseFeedback, setSupabaseFeedback] = useState<string | null>(null);
   const [showSupabaseModal, setShowSupabaseModal] = useState(false);
+  const [supabaseFormOpen, setSupabaseFormOpen] = useState<boolean>(() => !isSupabaseConfigured());
 
   // Notification toggles
   const [notifDaily, setNotifDaily] = useState(true);
@@ -1030,7 +1031,8 @@ export default function SettingsView({
     setSupabaseFeedback('Testando conexão com o Supabase...');
     const result = await testSupabaseConnection();
     if (result.ok) {
-      setSupabaseFeedback(`✅ ${result.message}`);
+      setSupabaseFeedback(`✅ ${result.message} Recarregando dados...`);
+      await handleReloadCurrentData();
     } else {
       setSupabaseFeedback(`⚠️ ${result.message}`);
     }
@@ -1854,20 +1856,98 @@ export default function SettingsView({
                     </button>
                   </div>
                   <p className="text-[9px] text-zinc-500 font-mono">
-                    {syncKey === 'USUARIO_UNICO' ? 'Código de sync local' : 'Perfil sincronizado em nuvem'}
+                    {!isSupabaseConfigured()
+                      ? 'Supabase não configurado neste dispositivo'
+                      : syncKey === 'USUARIO_UNICO'
+                        ? 'Código de sync local'
+                        : 'Perfil sincronizado em nuvem'}
                   </p>
                 </div>
-                <div className={`px-2 py-1 rounded border text-[9px] font-mono font-bold uppercase flex items-center gap-1 ${
-                  syncStatus === 'synced'
-                    ? 'bg-green-500/10 border-green-500/20 text-green-400'
-                    : syncStatus === 'error'
-                      ? 'bg-red-500/10 border-red-500/20 text-red-400'
-                      : 'bg-amber-500/10 border-amber-500/20 text-amber-400 animate-pulse'
+                <div className={`px-2 py-1 rounded border text-[9px] font-mono font-bold uppercase flex items-center gap-1 shrink-0 ${
+                  !isSupabaseConfigured()
+                    ? 'bg-red-500/10 border-red-500/20 text-red-400'
+                    : syncStatus === 'synced'
+                      ? 'bg-green-500/10 border-green-500/20 text-green-400'
+                      : syncStatus === 'error'
+                        ? 'bg-red-500/10 border-red-500/20 text-red-400'
+                        : 'bg-amber-500/10 border-amber-500/20 text-amber-400 animate-pulse'
                 }`}>
                   <Cloud className="h-3 w-3" />
-                  <span>{syncStatus === 'synced' ? 'Ativo' : syncStatus === 'error' ? 'Erro' : 'Sincronizando'}</span>
+                  <span>
+                    {!isSupabaseConfigured()
+                      ? 'Sem config'
+                      : syncStatus === 'synced'
+                        ? 'Ativo'
+                        : syncStatus === 'error'
+                          ? 'Erro'
+                          : 'Sincronizando'}
+                  </span>
                 </div>
               </div>
+            </div>
+
+            {/* Supabase Connection Configuration Card */}
+            <div className="p-4 bg-[#111115] border border-zinc-900 rounded-2xl space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[9px] text-zinc-500 font-mono font-bold uppercase block tracking-widest">Servidor Supabase</span>
+                  <p className="text-[10px] font-mono text-zinc-300 mt-0.5">
+                    {(() => {
+                      const src = getSupabaseConfigSource();
+                      if (src === 'env') return 'Configurado pelo build (variáveis de ambiente)';
+                      if (src === 'local') return 'Configurado neste dispositivo';
+                      return 'Não configurado — informe URL e Anon Key';
+                    })()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSupabaseFormOpen((prev) => !prev)}
+                  className="px-2.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 font-mono font-bold text-[9px] uppercase rounded-xl shrink-0"
+                >
+                  {supabaseFormOpen ? 'Ocultar' : 'Configurar'}
+                </button>
+              </div>
+
+              {!isSupabaseConfigured() && (
+                <div className="p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-xl text-[10px] text-amber-300 leading-relaxed">
+                  Sem as credenciais do Supabase, este aparelho não consegue baixar seus dados da nuvem nem sincronizar com o PC.
+                </div>
+              )}
+
+              {supabaseFormOpen && (
+                <form onSubmit={handleSaveSupabaseConfig} className="space-y-2.5 pt-1">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-zinc-500 font-mono font-bold uppercase block">Supabase URL</label>
+                    <input
+                      type="url"
+                      value={supabaseUrl}
+                      onChange={(e) => setSupabaseUrl(e.target.value)}
+                      placeholder="https://xxxx.supabase.co"
+                      className="w-full bg-zinc-950 border border-zinc-900 rounded-xl px-3 py-2 text-[11px] text-white focus:outline-none focus:border-orange-500/40 font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-zinc-500 font-mono font-bold uppercase block">Supabase Anon Key</label>
+                    <input
+                      type="password"
+                      value={supabaseAnonKey}
+                      onChange={(e) => setSupabaseAnonKey(e.target.value)}
+                      placeholder="eyJ..."
+                      className="w-full bg-zinc-950 border border-zinc-900 rounded-xl px-3 py-2 text-[11px] text-white focus:outline-none focus:border-orange-500/40 font-mono"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-2 bg-orange-500 hover:bg-orange-400 text-black font-bold text-[10px] uppercase tracking-wider rounded-xl transition-all"
+                  >
+                    Salvar e Testar Conexão
+                  </button>
+                  {supabaseFeedback && (
+                    <p className="text-[10px] font-mono text-zinc-300 leading-snug">{supabaseFeedback}</p>
+                  )}
+                </form>
+              )}
             </div>
 
             {/* Change Sync Key Form */}
@@ -1941,7 +2021,7 @@ export default function SettingsView({
                       <div className="min-w-0">
                         <p className="text-[10px] font-mono text-white truncate">{cand.key}</p>
                         <p className="text-[9px] text-zinc-500 font-mono">
-                          {cand.source} · {cand.counts.tasks} tarefas · {cand.counts.goals} metas · {cand.counts.notes} notas
+                          {cand.source} · {cand.counts.calendarNotes} Meu Dia · {cand.counts.reviews} rev · {cand.counts.tasks} tarefas · {cand.counts.goals} metas · {cand.counts.notes} notas
                         </p>
                       </div>
                       <button

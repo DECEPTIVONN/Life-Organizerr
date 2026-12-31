@@ -66,9 +66,30 @@ export function subscribeToCrossTabSync(
 
 export function getSupabaseConfig(): { url: string; key: string } {
   const metaEnv = (import.meta as any).env || {};
-  const url = metaEnv.VITE_SUPABASE_URL || localStorage.getItem('mbc_supabase_url') || '';
-  const key = metaEnv.VITE_SUPABASE_ANON_KEY || localStorage.getItem('mbc_supabase_anon_key') || '';
-  return { url: url.trim(), key: key.trim() };
+  const envUrl = String(metaEnv.VITE_SUPABASE_URL || '').trim();
+  const envKey = String(metaEnv.VITE_SUPABASE_ANON_KEY || '').trim();
+  const localUrl = typeof localStorage !== 'undefined' ? String(localStorage.getItem('mbc_supabase_url') || '').trim() : '';
+  const localKey = typeof localStorage !== 'undefined' ? String(localStorage.getItem('mbc_supabase_anon_key') || '').trim() : '';
+  return {
+    url: envUrl || localUrl,
+    key: envKey || localKey
+  };
+}
+
+export function getSupabaseConfigSource(): 'env' | 'local' | 'none' {
+  const metaEnv = (import.meta as any).env || {};
+  const envUrl = String(metaEnv.VITE_SUPABASE_URL || '').trim();
+  const envKey = String(metaEnv.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (envUrl && envKey) return 'env';
+  const localUrl = typeof localStorage !== 'undefined' ? String(localStorage.getItem('mbc_supabase_url') || '').trim() : '';
+  const localKey = typeof localStorage !== 'undefined' ? String(localStorage.getItem('mbc_supabase_anon_key') || '').trim() : '';
+  if (localUrl && localKey) return 'local';
+  return 'none';
+}
+
+export function isSupabaseConfigured(): boolean {
+  const { url, key } = getSupabaseConfig();
+  return Boolean(url && key);
 }
 
 export function setSupabaseConfig(url: string, key: string): void {
@@ -186,11 +207,29 @@ export function broadcastRemoteStateChange(syncKey: string, updatedAt: string, o
   }
 }
 
-export async function saveToSupabase(syncKey: string, payload: any, originDeviceId?: string): Promise<boolean> {
-  let supabaseSuccess = false;
+export interface SupabaseSaveResult {
+  ok: boolean;
+  updatedAt: string;
+  error?: string;
+}
+
+export interface SupabaseLoadResult {
+  status: 'found' | 'not_found' | 'unconfigured' | 'error';
+  record: { data: any; updated_at: string; originDeviceId: string } | null;
+  error?: string;
+}
+
+export async function saveToSupabaseDetailed(
+  syncKey: string,
+  payload: any,
+  originDeviceId?: string
+): Promise<SupabaseSaveResult> {
   const nowIso = new Date().toISOString();
   const cleanKey = syncKey.trim().toUpperCase();
   const devId = originDeviceId || getOrCreateDeviceId();
+
+  let ok = false;
+  let errorMsg: string | undefined;
 
   const client = getSupabaseClient();
   if (client && cleanKey) {
@@ -209,49 +248,78 @@ export async function saveToSupabase(syncKey: string, payload: any, originDevice
 
       if (error) {
         console.error('Supabase save error:', error);
+        errorMsg = error.message;
       } else {
-        supabaseSuccess = true;
+        ok = true;
         // Broadcast across different devices worldwide via Realtime (<100ms)
         broadcastRemoteStateChange(cleanKey, nowIso, devId);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Supabase save exception:', err);
+      errorMsg = err?.message || String(err);
     }
+  } else if (!cleanKey) {
+    errorMsg = 'Chave de sincronização vazia.';
+  } else {
+    errorMsg = 'Supabase não configurado neste dispositivo.';
   }
 
   // Broadcast instant update to all other open tabs/windows on this client
   broadcastLocalStateChange(cleanKey, payload, nowIso);
 
-  return supabaseSuccess;
+  return { ok, updatedAt: nowIso, error: errorMsg };
 }
 
-export async function loadFromSupabase(syncKey: string): Promise<any | null> {
-  if (!syncKey) return null;
+export async function saveToSupabase(syncKey: string, payload: any, originDeviceId?: string): Promise<boolean> {
+  const res = await saveToSupabaseDetailed(syncKey, payload, originDeviceId);
+  return res.ok;
+}
+
+export async function loadFromSupabaseDetailed(syncKey: string): Promise<SupabaseLoadResult> {
+  if (!syncKey) {
+    return { status: 'error', record: null, error: 'Chave de sincronização vazia.' };
+  }
   const cleanKey = syncKey.trim().toUpperCase();
 
   const client = getSupabaseClient();
-  if (client) {
-    try {
-      const { data, error } = await client
-        .from('user_sync')
-        .select('data, updated_at')
-        .eq('sync_key', cleanKey)
-        .maybeSingle();
-
-      if (!error && data) {
-        const supabaseOriginDeviceId = data.data?._originDeviceId || '';
-        return {
-          data: data.data,
-          updated_at: data.updated_at || '',
-          originDeviceId: supabaseOriginDeviceId
-        };
-      }
-    } catch (err) {
-      console.warn('Supabase load warning:', err);
-    }
+  if (!client) {
+    return { status: 'unconfigured', record: null, error: 'Supabase não configurado neste dispositivo.' };
   }
 
-  return null;
+  try {
+    const { data, error } = await client
+      .from('user_sync')
+      .select('data, updated_at')
+      .eq('sync_key', cleanKey)
+      .maybeSingle();
+
+    if (error) {
+      console.warn('Supabase load error:', error);
+      return { status: 'error', record: null, error: error.message };
+    }
+
+    if (!data) {
+      return { status: 'not_found', record: null };
+    }
+
+    const supabaseOriginDeviceId = data.data?._originDeviceId || '';
+    return {
+      status: 'found',
+      record: {
+        data: data.data,
+        updated_at: data.updated_at || '',
+        originDeviceId: supabaseOriginDeviceId
+      }
+    };
+  } catch (err: any) {
+    console.warn('Supabase load warning:', err);
+    return { status: 'error', record: null, error: err?.message || String(err) };
+  }
+}
+
+export async function loadFromSupabase(syncKey: string): Promise<any | null> {
+  const res = await loadFromSupabaseDetailed(syncKey);
+  return res.status === 'found' ? res.record : null;
 }
 
 export async function loadMetadataFromSupabase(syncKey: string): Promise<{ updated_at?: string; originDeviceId?: string } | null> {

@@ -68,7 +68,14 @@ jobs:
         run: npm run media:check
 
       - name: Build web assets
-        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "::warning::VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY nao configurados nos Secrets do repositorio. O APK sera compilado sem credenciais padrao do Supabase (o usuario precisara configurar manualmente em Configuracoes -> Seguranca e Sincronizacao)."
+          fi
+          npm run build
 
       - name: Sync Capacitor Android project
         run: npx cap sync android

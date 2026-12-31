@@ -48,16 +48,34 @@ const ProjetosView = lazy(() => import('./components/ProjetosView'));
 const AgentesView = lazy(() => import('./components/AgentesView').then((m) => ({ default: m.AgentesView })));
 const LeagueRankingView = lazy(() => import('./components/LeagueRankingView').then((m) => ({ default: m.LeagueRankingView })));
 import { CinematicBackground, BackgroundAtmosphereMode, BackgroundAtmosphereIntensity } from './components/CinematicBackground';
-import { saveToSupabase, loadFromSupabase, loadMetadataFromSupabase, getSupabaseClient, subscribeToCrossTabSync } from './lib/supabase';
+import {
+  saveToSupabase,
+  saveToSupabaseDetailed,
+  loadFromSupabaseDetailed,
+  loadMetadataFromSupabase,
+  getSupabaseClient,
+  isSupabaseConfigured,
+  subscribeToCrossTabSync
+} from './lib/supabase';
 import { getOrCreateDeviceId } from './lib/devices';
 import { 
   enqueueMutation, 
   processMutationQueue, 
   loadOfflineSnapshot, 
   saveOfflineSnapshot,
+  getAllMutations,
   subscribeToMutationQueue,
   clearAllMutations
 } from './lib/indexedDbQueue';
+import {
+  hasMeaningfulData,
+  mergeSyncPayloads,
+  clearAccountLocalStorage,
+  getLocalDataOwnerKey,
+  setLocalDataOwnerKey,
+  getDefaultBookTracker,
+  getDefaultBibleTracker,
+} from './lib/syncData';
 import { OfflineNotificationBanner } from './components/OfflineNotificationBanner';
 import { ReviewReminderBanner } from './components/ReviewReminderBanner';
 import { ReviewReminderModal } from './components/ReviewReminderModal';
@@ -1994,6 +2012,8 @@ export default function App() {
   const lastSyncedStateRef = useRef<string>('');
   const lastRemoteUpdatedAtRef = useRef<string | null>(null);
   const isApplyingRemoteUpdateRef = useRef<boolean>(false);
+  const remoteCheckSeqRef = useRef<number>(0);
+  const isPushingRef = useRef<boolean>(false);
 
   // Keep a reference to the latest local state to solve stale closure issues in the onSnapshot listener
   const latestStateRef = useRef({
@@ -2630,15 +2650,97 @@ export default function App() {
 
     let isSubscribed = true;
     const currentDevId = getOrCreateDeviceId();
+    const cleanSyncKey = syncKey.trim().toUpperCase();
 
-    const hasMeaningfulData = (data: any): boolean => {
-      if (!data || typeof data !== 'object') return false;
-      const fields = ['dailyTasks', 'goals', 'timelines', 'finances', 'routine', 'calendarNotes', 'monthlyReviews', 'weeklyReviews', 'documents', 'notes', 'bookTracker', 'bibleTracker', 'habits', 'gridRoutine', 'customCards', 'projects', 'reminders', 'masterTemplates'];
-      return fields.some((f) => Array.isArray(data[f]) && data[f].length > 0);
+    const readLocalStoragePayload = (allowLocalStorage: boolean): any | null => {
+      if (!allowLocalStorage) return null;
+      const out: Record<string, any> = {};
+      const arrayKeyMap: Array<[string, string]> = [
+        ['calendarNotes', 'mbc_calendarNotes'],
+        ['monthlyReviews', 'mbc_monthlyReviews'],
+        ['weeklyReviews', 'mbc_weeklyReviews'],
+        ['dailyTasks', 'mbc_dailyTasks'],
+        ['goals', 'mbc_goals'],
+        ['timelines', 'mbc_timelines'],
+        ['finances', 'mbc_finances'],
+        ['routine', 'mbc_routine'],
+        ['documents', 'mbc_documents'],
+        ['notes', 'mbc_notes'],
+        ['habits', 'mbc_habits'],
+        ['gridRoutine', 'mbc_grid_routine'],
+        ['projects', 'mbc_projects'],
+        ['reminders', 'mbc_reminders'],
+        ['futureEvents', 'mbc_futureEvents'],
+        ['bankAccounts', 'mbc_bank_accounts'],
+        ['creditCards', 'mbc_credit_cards'],
+        ['debtItems', 'mbc_debt_items'],
+        ['budgetLimits', 'mbc_budget_limits_v2'],
+        ['portfolioAssets', 'meu_foco_portfolio_assets'],
+        ['investmentTransactions', 'meu_foco_investment_transactions'],
+        ['visionBoardCards', 'mbc_vision_board_cards_v1'],
+        ['customCards', 'dashboard_custom_cards'],
+      ];
+      let hasAny = false;
+      for (const [field, storageKey] of arrayKeyMap) {
+        try {
+          const raw = localStorage.getItem(storageKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              out[field] = parsed;
+              hasAny = true;
+            }
+          }
+        } catch (e) {}
+      }
+      for (const [field, storageKey] of [['bookTracker', 'mbc_bookTracker'], ['bibleTracker', 'mbc_bibleTracker']] as const) {
+        try {
+          const raw = localStorage.getItem(storageKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              out[field] = parsed;
+              hasAny = true;
+            }
+          }
+        } catch (e) {}
+      }
+      return hasAny ? out : null;
     };
 
-    const applyIncomingData = (data: any, remoteUpdatedAt?: string, originDeviceId?: string) => {
-      if (!data || typeof data !== 'object') return;
+    const collectLocalSourcesForKey = async (includeCurrentState: boolean, includeLocalStorage: boolean): Promise<any[]> => {
+      const sources: any[] = [];
+      try {
+        const snap = await loadOfflineSnapshot(`latest_${cleanSyncKey}`);
+        if (snap && typeof snap === 'object') sources.push(snap);
+      } catch (e) {}
+
+      const lsPayload = readLocalStoragePayload(includeLocalStorage);
+      if (lsPayload) sources.push(lsPayload);
+
+      if (includeCurrentState && latestStateRef.current) {
+        sources.push(latestStateRef.current);
+      }
+
+      try {
+        const muts = await getAllMutations();
+        for (const m of muts) {
+          if (String(m.syncKey || '').trim().toUpperCase() === cleanSyncKey && m.payload && typeof m.payload === 'object') {
+            sources.push(m.payload);
+          }
+        }
+      } catch (e) {}
+
+      return sources;
+    };
+
+    const applyIncomingData = (
+      rawData: any,
+      remoteUpdatedAt?: string,
+      originDeviceId?: string,
+      options?: { protectAgainstCurrent?: boolean }
+    ) => {
+      if (!rawData || typeof rawData !== 'object') return;
 
       if (originDeviceId && originDeviceId === currentDevId) {
         // Echo of our own write from server, only update timestamp ref
@@ -2652,6 +2754,10 @@ export default function App() {
       isApplyingRemoteUpdateRef.current = true;
 
       const current = latestStateRef.current;
+      const shouldProtect = options?.protectAgainstCurrent !== false;
+      const data = shouldProtect
+        ? mergeSyncPayloads(rawData, current, 'safe_apply').data
+        : rawData;
 
       const incomingData = {
         userName: data.userName !== undefined ? data.userName : current.userName,
@@ -2669,8 +2775,8 @@ export default function App() {
         weeklyReviews: data.weeklyReviews !== undefined ? data.weeklyReviews : current.weeklyReviews,
         documents: data.documents !== undefined ? data.documents : current.documents,
         notes: data.notes !== undefined ? data.notes : current.notes,
-        bookTracker: data.bookTracker !== undefined ? data.bookTracker : current.bookTracker,
-        bibleTracker: data.bibleTracker !== undefined ? data.bibleTracker : current.bibleTracker,
+        bookTracker: (data.bookTracker && typeof data.bookTracker === 'object' && !Array.isArray(data.bookTracker)) ? data.bookTracker : current.bookTracker,
+        bibleTracker: (data.bibleTracker && typeof data.bibleTracker === 'object' && !Array.isArray(data.bibleTracker)) ? data.bibleTracker : current.bibleTracker,
         areaImages: data.areaImages !== undefined ? data.areaImages : current.areaImages,
         lifeSummary: data.lifeSummary ? mergeWithDefaults(data.lifeSummary) : current.lifeSummary,
         futureEvents: data.futureEvents !== undefined ? data.futureEvents : current.futureEvents,
@@ -2719,6 +2825,10 @@ export default function App() {
       latestStateRef.current = incomingData;
       if (remoteUpdatedAt) {
         lastRemoteUpdatedAtRef.current = remoteUpdatedAt;
+      }
+
+      if (hasMeaningfulData(incomingData)) {
+        setLocalDataOwnerKey(cleanSyncKey);
       }
 
       // Hydrate React state
@@ -2858,148 +2968,202 @@ export default function App() {
     };
 
     async function checkRemoteData(isInitial = false) {
+      if (isPushingRef.current && !isInitial) return;
+      const reqSeq = ++remoteCheckSeqRef.current;
+      const ownerKey = getLocalDataOwnerKey();
+      const sameOwnerLocal = !ownerKey || ownerKey === cleanSyncKey;
+
       if (isInitial) setSyncStatus('syncing');
       try {
+        if (!isSupabaseConfigured()) {
+          // Supabase not configured on this device: restore matching local/offline data for viewing
+          // and honestly report 'error' so user knows cloud sync is inactive.
+          if (isInitial) {
+            const sources = await collectLocalSourcesForKey(sameOwnerLocal, sameOwnerLocal);
+            if (!isSubscribed || reqSeq !== remoteCheckSeqRef.current) return;
+            let localMerged: any = null;
+            for (const src of sources) {
+              if (!hasMeaningfulData(src)) continue;
+              localMerged = localMerged ? mergeSyncPayloads(localMerged, src, 'union').data : src;
+            }
+            if (localMerged && hasMeaningfulData(localMerged)) {
+              applyIncomingData(localMerged, undefined, undefined, { protectAgainstCurrent: false });
+              setLocalDataOwnerKey(cleanSyncKey);
+              hadLocalDataAtBootRef.current = true;
+            }
+            loadedFromRemoteRef.current = false;
+          }
+          if (isSubscribed && reqSeq === remoteCheckSeqRef.current) {
+            setSyncStatus('error');
+          }
+          return;
+        }
+
         if (!isInitial) {
-          const meta = await loadMetadataFromSupabase(syncKey);
+          const meta = await loadMetadataFromSupabase(cleanSyncKey);
+          if (!isSubscribed || reqSeq !== remoteCheckSeqRef.current) return;
           if (meta && meta.updated_at && lastRemoteUpdatedAtRef.current === meta.updated_at) {
-            if (isSubscribed) setSyncStatus('synced');
+            setSyncStatus('synced');
+            return;
+          }
+          // Ignore stale metadata older than what we already applied
+          if (meta?.updated_at && lastRemoteUpdatedAtRef.current && meta.updated_at < lastRemoteUpdatedAtRef.current) {
+            setSyncStatus('synced');
             return;
           }
         }
 
-        const remoteRecord = await loadFromSupabase(syncKey);
-        if (remoteRecord && remoteRecord.data && isSubscribed) {
-          // Do not overwrite local data with an empty remote record (prevents data reset on login/account switch)
-          if (hasMeaningfulData(remoteRecord.data)) {
-            // Merge any daily records (Meu Dia) present in local/offline sources
-            // but missing from the cloud row, to avoid losing records after a partial wipe.
-            try {
-              const sources: any[] = [];
-              try { const snap = await loadOfflineSnapshot(`latest_${syncKey}`); if (snap) sources.push(snap); } catch (e) {}
-              try {
-                const raw = localStorage.getItem('mbc_calendarNotes');
-                if (raw) sources.push({ calendarNotes: JSON.parse(raw) });
-              } catch (e) {}
-              try { sources.push({ calendarNotes: (latestStateRef.current as any)?.calendarNotes }); } catch (e) {}
-              // Also scan IndexedDB mutation queue payloads for this key.
-              try {
-                const { getAllMutations } = await import('./lib/indexedDbQueue');
-                const muts = await getAllMutations();
-                for (const m of muts) {
-                  if (String(m.syncKey || '').toUpperCase() === String(syncKey).toUpperCase() && m.payload?.calendarNotes) {
-                    sources.push({ calendarNotes: m.payload.calendarNotes });
-                  }
-                }
-              } catch (e) {}
+        const loadRes = await loadFromSupabaseDetailed(cleanSyncKey);
+        if (!isSubscribed || reqSeq !== remoteCheckSeqRef.current) return;
 
-              const merged: any[] = Array.isArray(remoteRecord.data.calendarNotes) ? [...remoteRecord.data.calendarNotes] : [];
-              const byDate = new Map<string, any>();
-              for (const n of merged) { if (n?.date) byDate.set(n.date, n); }
-              let mergedChanged = false;
-              for (const src of sources) {
-                const arr = Array.isArray(src?.calendarNotes) ? src.calendarNotes : [];
-                for (const n of arr) {
-                  if (!n?.date) continue;
-                  const existing = byDate.get(n.date);
-                  if (!existing) {
-                    merged.push(n);
-                    byDate.set(n.date, n);
-                    mergedChanged = true;
-                  } else {
-                    // Keep the richer record (more checklist items / text).
-                    const score = (x: any) => (Array.isArray(x?.checklist) ? x.checklist.length : 0) + (x?.journalText?.length || 0) + (x?.gratitudeText?.length || 0) + (x?.prayerText?.length || 0);
-                    if (score(n) > score(existing)) {
-                      const idx = merged.indexOf(existing);
-                      if (idx >= 0) merged[idx] = n;
-                      byDate.set(n.date, n);
-                      mergedChanged = true;
-                    }
-                  }
-                }
-              }
-              if (mergedChanged) {
-                remoteRecord.data = { ...remoteRecord.data, calendarNotes: merged };
-                (remoteRecord as any)._mergedChanged = true;
-              }
-            } catch (e) {}
-            if (remoteRecord.updated_at) {
-              lastRemoteUpdatedAtRef.current = remoteRecord.updated_at;
+        if (loadRes.status === 'error' || loadRes.status === 'unconfigured') {
+          if (isInitial) {
+            const sources = await collectLocalSourcesForKey(sameOwnerLocal, sameOwnerLocal);
+            if (!isSubscribed || reqSeq !== remoteCheckSeqRef.current) return;
+            let localMerged: any = null;
+            for (const src of sources) {
+              if (!hasMeaningfulData(src)) continue;
+              localMerged = localMerged ? mergeSyncPayloads(localMerged, src, 'union').data : src;
             }
-            // On initial load, always apply even if the record was originally written by this same device.
-            // The echo guard in applyIncomingData is meant for realtime updates, not for restoring saved data.
-            applyIncomingData(remoteRecord.data, remoteRecord.updated_at, isInitial ? undefined : remoteRecord.originDeviceId);
-            await saveOfflineSnapshot(`latest_${syncKey}`, remoteRecord.data);
-            // If merge recovered extra Meu Dia records, push the merged state back to the cloud.
-            if ((remoteRecord as any)._mergedChanged) {
-              try {
-                const nowIso = new Date().toISOString();
-                await saveToSupabase(syncKey, remoteRecord.data);
-                lastSyncedStateRef.current = safeStringify(remoteRecord.data);
-                lastRemoteUpdatedAtRef.current = nowIso;
-              } catch (e) {}
+            if (localMerged && hasMeaningfulData(localMerged)) {
+              applyIncomingData(localMerged, undefined, undefined, { protectAgainstCurrent: false });
+              setLocalDataOwnerKey(cleanSyncKey);
+              hadLocalDataAtBootRef.current = true;
             }
-            if (isInitial) {
-              remoteHadMeaningfulRef.current = true;
-              loadedFromRemoteRef.current = true;
-              // Keep mutations for recovery; do not wipe the queue.
-            }
+            loadedFromRemoteRef.current = false;
           }
-        } else if (isInitial) {
-          const offlineSnapshot = await loadOfflineSnapshot(`latest_${syncKey}`);
-          if (offlineSnapshot && isSubscribed && hasMeaningfulData(offlineSnapshot)) {
-            // Merge any daily records from localStorage/mutations before applying.
-            try {
-              const extras: any[] = [];
-              try { const raw = localStorage.getItem('mbc_calendarNotes'); if (raw) extras.push({ calendarNotes: JSON.parse(raw) }); } catch (e) {}
-              try {
-                const { getAllMutations } = await import('./lib/indexedDbQueue');
-                const muts = await getAllMutations();
-                for (const m of muts) {
-                  if (String(m.syncKey || '').toUpperCase() === String(syncKey).toUpperCase() && m.payload?.calendarNotes) {
-                    extras.push({ calendarNotes: m.payload.calendarNotes });
-                  }
-                }
-              } catch (e) {}
-              const base = Array.isArray(offlineSnapshot.calendarNotes) ? [...offlineSnapshot.calendarNotes] : [];
-              const byDate = new Map<string, any>();
-              for (const n of base) if (n?.date) byDate.set(n.date, n);
-              let offChanged = false;
-              for (const src of extras) {
-                for (const n of (Array.isArray(src.calendarNotes) ? src.calendarNotes : [])) {
-                  if (!n?.date) continue;
-                  if (!byDate.has(n.date)) { base.push(n); byDate.set(n.date, n); offChanged = true; }
-                }
-              }
-              offlineSnapshot.calendarNotes = base;
-            } catch (e) {}
-            applyIncomingData(offlineSnapshot);
-            if (isInitial) { remoteHadMeaningfulRef.current = true; loadedFromRemoteRef.current = true; }
-            // Restore cloud from offline snapshot (cloud had no meaningful data).
-            try {
-              const nowIso = new Date().toISOString();
-              await saveToSupabase(syncKey, offlineSnapshot);
-              lastSyncedStateRef.current = safeStringify(offlineSnapshot);
-              lastRemoteUpdatedAtRef.current = nowIso;
-            } catch (e) {}
-          }
+          setSyncStatus('error');
+          return;
         }
-        if (isSubscribed) setSyncStatus('synced');
+
+        if (loadRes.status === 'found' && loadRes.record?.data && hasMeaningfulData(loadRes.record.data)) {
+          const remoteRecord = loadRes.record;
+          // Ignore out-of-order stale response during polling
+          if (
+            !isInitial &&
+            remoteRecord.updated_at &&
+            lastRemoteUpdatedAtRef.current &&
+            remoteRecord.updated_at < lastRemoteUpdatedAtRef.current
+          ) {
+            setSyncStatus('synced');
+            return;
+          }
+
+          let mergedData = remoteRecord.data;
+          let mergedChanged = false;
+
+          // Always protect Meu Dia, weekly/monthly reviews, and non-empty collections against partial cloud wipes.
+          const localSources = await collectLocalSourcesForKey(
+            isInitial ? sameOwnerLocal : true,
+            sameOwnerLocal
+          );
+          if (!isSubscribed || reqSeq !== remoteCheckSeqRef.current) return;
+
+          for (const src of localSources) {
+            if (!hasMeaningfulData(src)) continue;
+            const res = mergeSyncPayloads(mergedData, src, isInitial ? 'union' : 'safe_apply');
+            if (res.changed) {
+              mergedData = res.data;
+              mergedChanged = true;
+            }
+          }
+
+          // On initial load, always apply even if originally written by this same device.
+          applyIncomingData(
+            mergedData,
+            remoteRecord.updated_at,
+            isInitial ? undefined : (mergedChanged ? undefined : remoteRecord.originDeviceId),
+            { protectAgainstCurrent: sameOwnerLocal || !isInitial }
+          );
+          await saveOfflineSnapshot(`latest_${cleanSyncKey}`, mergedData);
+          setLocalDataOwnerKey(cleanSyncKey);
+
+          if (remoteRecord.updated_at) {
+            lastRemoteUpdatedAtRef.current = remoteRecord.updated_at;
+          }
+
+          if (mergedChanged) {
+            try {
+              const saveRes = await saveToSupabaseDetailed(cleanSyncKey, mergedData);
+              if (saveRes.ok) {
+                lastSyncedStateRef.current = safeStringify(mergedData);
+                lastRemoteUpdatedAtRef.current = saveRes.updatedAt;
+                localStorage.setItem('mbc_last_remote_updated_at', saveRes.updatedAt);
+              }
+            } catch (e) {}
+          }
+
+          remoteHadMeaningfulRef.current = true;
+          loadedFromRemoteRef.current = true;
+          setSyncStatus('synced');
+          return;
+        }
+
+        // Cloud row is missing ('not_found') or exists with no meaningful data.
+        if (isInitial) {
+          const sources = await collectLocalSourcesForKey(sameOwnerLocal, sameOwnerLocal);
+          if (!isSubscribed || reqSeq !== remoteCheckSeqRef.current) return;
+
+          let localMerged: any = null;
+          for (const src of sources) {
+            if (!hasMeaningfulData(src)) continue;
+            localMerged = localMerged ? mergeSyncPayloads(localMerged, src, 'union').data : src;
+          }
+
+          if (localMerged && hasMeaningfulData(localMerged)) {
+            applyIncomingData(localMerged, undefined, undefined, { protectAgainstCurrent: false });
+            await saveOfflineSnapshot(`latest_${cleanSyncKey}`, localMerged);
+            setLocalDataOwnerKey(cleanSyncKey);
+            remoteHadMeaningfulRef.current = true;
+            loadedFromRemoteRef.current = true;
+            hadLocalDataAtBootRef.current = true;
+
+            try {
+              const saveRes = await saveToSupabaseDetailed(cleanSyncKey, localMerged);
+              if (saveRes.ok) {
+                lastSyncedStateRef.current = safeStringify(localMerged);
+                lastRemoteUpdatedAtRef.current = saveRes.updatedAt;
+                localStorage.setItem('mbc_last_remote_updated_at', saveRes.updatedAt);
+                setSyncStatus('synced');
+              } else {
+                setSyncStatus('error');
+              }
+            } catch (e) {
+              setSyncStatus('error');
+            }
+          } else if (loadRes.status === 'not_found') {
+            // Confirmed brand-new key with no data locally or in cloud:
+            // allow future *meaningful* user writes to sync.
+            loadedFromRemoteRef.current = true;
+            setSyncStatus('synced');
+          } else {
+            // Existing row has empty data and no local data; keep guarded.
+            loadedFromRemoteRef.current = false;
+            setSyncStatus('synced');
+          }
+          return;
+        }
+
+        setSyncStatus('synced');
       } catch (err) {
         console.warn('Remote sync load warning:', err);
-        if (isSubscribed && isInitial) {
-          try {
-            const offlineSnapshot = await loadOfflineSnapshot(`latest_${syncKey}`);
-            if (offlineSnapshot && isSubscribed) {
-              applyIncomingData(offlineSnapshot);
-            }
-          } catch (e) {}
+        if (isSubscribed && reqSeq === remoteCheckSeqRef.current) {
+          if (isInitial) {
+            try {
+              const offlineSnapshot = await loadOfflineSnapshot(`latest_${cleanSyncKey}`);
+              if (offlineSnapshot && isSubscribed && hasMeaningfulData(offlineSnapshot)) {
+                applyIncomingData(offlineSnapshot, undefined, undefined, { protectAgainstCurrent: false });
+                setLocalDataOwnerKey(cleanSyncKey);
+              }
+            } catch (e) {}
+            loadedFromRemoteRef.current = false;
+          }
           setSyncStatus('error');
         }
       } finally {
-        if (isSubscribed && isInitial) {
+        if (isSubscribed && isInitial && reqSeq === remoteCheckSeqRef.current) {
           setTimeout(() => {
-            if (isSubscribed) {
+            if (isSubscribed && reqSeq === remoteCheckSeqRef.current) {
               try {
                 lastSyncedStateRef.current = safeStringify(latestStateRef.current);
               } catch (e) {}
@@ -3015,17 +3179,16 @@ export default function App() {
     checkRemoteData(true);
 
     // 2. Realtime Cross-tab Sync Subscription (Instant <5ms sync between multiple open tabs on same device)
-    const unsubscribeCrossTab = subscribeToCrossTabSync(syncKey, (incomingPayload, updatedAt, originDeviceId) => {
-      if (isSubscribed && incomingPayload) {
-        applyIncomingData(incomingPayload, updatedAt, originDeviceId);
-        saveOfflineSnapshot(`latest_${syncKey}`, incomingPayload);
-        setSyncStatus('synced');
+    const unsubscribeCrossTab = subscribeToCrossTabSync(cleanSyncKey, (incomingPayload, updatedAt, originDeviceId) => {
+      if (isSubscribed && incomingPayload && hasMeaningfulData(incomingPayload)) {
+        applyIncomingData(incomingPayload, updatedAt, originDeviceId, { protectAgainstCurrent: true });
+        saveOfflineSnapshot(`latest_${cleanSyncKey}`, latestStateRef.current);
+        setSyncStatus(isSupabaseConfigured() ? 'synced' : 'error');
       }
     });
 
     // 3. Realtime Supabase Multi-Device Subscriptions (<100ms instant cross-device sync)
     const client = getSupabaseClient();
-    const cleanSyncKey = syncKey.trim().toUpperCase();
     let postgresChannel: any = null;
     let broadcastRoomChannel: any = null;
 
@@ -3043,11 +3206,15 @@ export default function App() {
               filter: `sync_key=eq.${cleanSyncKey}`
             },
             (payload: any) => {
-              if (payload?.new?.data && isSubscribed) {
+              if (payload?.new?.data && isSubscribed && hasMeaningfulData(payload.new.data)) {
                 const originDevId = payload.new.data?._originDeviceId || (payload.new as any).origin_device_id || '';
+                const incomingAt = payload.new.updated_at;
                 if (originDevId !== currentDevId) {
-                  applyIncomingData(payload.new.data, payload.new.updated_at, originDevId);
-                  saveOfflineSnapshot(`latest_${syncKey}`, payload.new.data);
+                  if (incomingAt && lastRemoteUpdatedAtRef.current && incomingAt < lastRemoteUpdatedAtRef.current) {
+                    return;
+                  }
+                  applyIncomingData(payload.new.data, incomingAt, originDevId, { protectAgainstCurrent: true });
+                  saveOfflineSnapshot(`latest_${cleanSyncKey}`, latestStateRef.current);
                   setSyncStatus('synced');
                 }
               }
@@ -3206,35 +3373,60 @@ export default function App() {
       return;
     }
 
-    setSyncStatus('syncing');
+    const currentHasMeaningful = hasMeaningfulData(currentData);
+    // Never push an empty/default state to a cloud key that has no meaningful data yet.
+    if (!currentHasMeaningful && !remoteHadMeaningfulRef.current) {
+      return;
+    }
 
     const performSync = async () => {
       if (isApplyingRemoteUpdateRef.current) return;
 
+      const cleanKey = syncKey.trim().toUpperCase();
+      const nowIso = new Date().toISOString();
+      localStorage.setItem('mbc_last_local_write', nowIso);
+      const cleanCurrentData = JSON.parse(currentSerialized);
+
+      if (currentHasMeaningful) {
+        setLocalDataOwnerKey(cleanKey);
+      }
+
+      // If Supabase is not configured on this device, persist locally only and keep honest error state.
+      if (!isSupabaseConfigured()) {
+        try {
+          await saveOfflineSnapshot(`latest_${cleanKey}`, cleanCurrentData);
+          lastSyncedStateRef.current = currentSerialized;
+        } catch (err) {
+          console.error('Error saving local offline snapshot:', err);
+        }
+        setSyncStatus('error');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      isPushingRef.current = true;
+
       // Guard against stale overwrites: if the cloud is newer than what we last saw,
       // pull first instead of pushing.
       try {
-        const meta = await loadMetadataFromSupabase(syncKey);
+        const meta = await loadMetadataFromSupabase(cleanKey);
         if (meta?.updated_at && lastRemoteUpdatedAtRef.current && meta.updated_at > lastRemoteUpdatedAtRef.current) {
-          // Cloud is newer: skip push, a background poll will pull it.
+          // Cloud is newer: skip push, background poll will pull & merge it.
           setSyncStatus('synced');
+          isPushingRef.current = false;
           return;
         }
       } catch (e) {}
 
       try {
-        const nowIso = new Date().toISOString();
-        localStorage.setItem('mbc_last_local_write', nowIso);
-        const cleanCurrentData = JSON.parse(currentSerialized);
-
         // 1. Instantly register in IndexedDB Mutation Queue and save offline snapshot
         await enqueueMutation({
-          syncKey,
+          syncKey: cleanKey,
           payload: cleanCurrentData,
           type: 'full_state_sync',
           description: 'Sincronização de alterações de estado da aplicação'
         });
-        await saveOfflineSnapshot(`latest_${syncKey}`, cleanCurrentData);
+        await saveOfflineSnapshot(`latest_${cleanKey}`, cleanCurrentData);
 
         // 2. Process queue if online
         if (typeof navigator !== 'undefined' && navigator.onLine) {
@@ -3242,6 +3434,8 @@ export default function App() {
           if (queueResult.failed === 0) {
             lastSyncedStateRef.current = currentSerialized;
             lastRemoteUpdatedAtRef.current = nowIso;
+            localStorage.setItem('mbc_last_remote_updated_at', nowIso);
+            if (currentHasMeaningful) remoteHadMeaningfulRef.current = true;
             setSyncStatus('synced');
           } else {
             setSyncStatus('error');
@@ -3253,6 +3447,8 @@ export default function App() {
       } catch (err) {
         console.error('Error saving to IndexedDB / cloud:', err);
         setSyncStatus('error');
+      } finally {
+        isPushingRef.current = false;
       }
     };
 
@@ -3339,13 +3535,27 @@ export default function App() {
 
     setSyncStatus('syncing');
     try {
+      // Invalidate any in-flight remote fetch from the previous account/key.
+      remoteCheckSeqRef.current += 1;
+
+      const prevOwner = getLocalDataOwnerKey() || (localStorage.getItem('mbc_sync_key') || '').trim().toUpperCase();
+      const isSwitchingAccount = Boolean(prevOwner && prevOwner !== trimmed);
+
+      // Prevent cross-account localStorage contamination when switching to a different sync key.
+      // When reloading the same key, preserve localStorage so unsynced offline data survives.
+      if (isSwitchingAccount) {
+        clearAccountLocalStorage();
+      }
+      setLocalDataOwnerKey(trimmed);
+
       setIsInitialLoadComplete(false);
       isInitialLoadCompleteRef.current = false;
       remoteHadMeaningfulRef.current = false;
       loadedFromRemoteRef.current = false;
       hadLocalDataAtBootRef.current = false;
+
       // Reset in-memory data so a stale account's data never leaks into the new session.
-      // Remote hydration (checkRemoteData) will repopulate from the cloud/local snapshot.
+      // Remote/offline hydration (checkRemoteData) will repopulate from cloud/snapshot.
       setDailyTasks([]);
       setCalendarNotes([]);
       setGoals([]);
@@ -3359,8 +3569,8 @@ export default function App() {
       setMonthlyReviews([]);
       setWeeklyReviews([]);
       setDocuments([]);
-      setBookTracker([]);
-      setBibleTracker([]);
+      setBookTracker(getDefaultBookTracker());
+      setBibleTracker(getDefaultBibleTracker());
       lastSyncedStateRef.current = '';
       lastRemoteUpdatedAtRef.current = null;
       setSyncKey(trimmed);
@@ -3694,15 +3904,15 @@ export default function App() {
     };
   }, [dailyTasks]);
 
-  // --- Auto-seeder Effect for First Load ---
+  // --- Auto-seeder Effect for Demo Account Only ---
   useEffect(() => {
-    const isFirstTime = !localStorage.getItem('mbc_has_seeded_v3');
-      
-    if (isFirstTime) {
+    if (currentUser?.provider !== 'test') return;
+    const isFirstTestSeed = !localStorage.getItem('mbc_has_seeded_test_v1');
+    if (isFirstTestSeed) {
       loadDemoData();
-      localStorage.setItem('mbc_has_seeded_v3', 'true');
+      localStorage.setItem('mbc_has_seeded_test_v1', 'true');
     }
-  }, []);
+  }, [currentUser?.provider]);
 
   // --- Auto-fill from Google Profile on Mount if defaults are active ---
   useEffect(() => {
