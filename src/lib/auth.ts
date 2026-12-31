@@ -1,4 +1,4 @@
-import { loadFromSupabase, saveToSupabase } from './supabase';
+import { loadFromSupabase, saveToSupabase, getSupabaseClient } from './supabase';
 import {
   sanitizeInput,
   isSqlInjectionPattern,
@@ -68,6 +68,17 @@ export async function saveAuthRecord(key: string, payload: any): Promise<boolean
 
   // 2. Persist to Supabase if available
   const supaSuccess = await saveToSupabase(key, payload);
+
+  // 3. Maintain a sync-key -> account lookup so login by sync key can restore the existing account
+  try {
+    if (key.startsWith('auth_account:') && payload && payload.syncKey) {
+      const syncLookupKey = `auth_sync:${String(payload.syncKey).trim().toUpperCase()}`;
+      const lookupPayload = { email: payload.email };
+      try { localStorage.setItem(`mbc_auth:${syncLookupKey}`, JSON.stringify({ data: lookupPayload, updated_at: new Date().toISOString() })); } catch (e) {}
+      await saveToSupabase(syncLookupKey, lookupPayload);
+    }
+  } catch (e) {}
+
   return supaSuccess || true; // Returns true because local save succeeded
 }
 
@@ -479,6 +490,7 @@ export async function createQrLoginSession(): Promise<QrLoginSession> {
   // Persist session
   await saveAuthRecord(`qr_session:${sessionId}`, session);
   await saveAuthRecord(`qr_pin:${randNum}`, { sessionId, expiresAt });
+  await saveAuthRecord(`qr_pin:PLN-${randNum}`, { sessionId, expiresAt });
 
   return session;
 }
@@ -513,22 +525,31 @@ export async function authorizeQrLoginSession(
 
   let targetSessionId = sessionIdOrPin.trim();
 
-  // If input is a PIN code (6 digits or PLN-XXXXXX), resolve to sessionId
+  // If input contains a 6-digit PIN (with or without PLN- prefix), resolve to sessionId
   const rawPin = targetSessionId.replace(/\D/g, '');
-  if (rawPin.length === 6 && (/^\d{6}$/.test(targetSessionId) || targetSessionId.toUpperCase().startsWith('PLN-') || targetSessionId.length <= 12)) {
+  if (rawPin.length === 6) {
     let pinMap = await loadAuthRecord(`qr_pin:${rawPin}`);
-    if (!pinMap) {
-      pinMap = await loadAuthRecord(`qr_pin:PLN-${rawPin}`);
-    }
+    if (!pinMap) pinMap = await loadAuthRecord(`qr_pin:PLN-${rawPin}`);
+    if (!pinMap) pinMap = await loadAuthRecord(`qr_pin:PLN${rawPin}`);
     if (pinMap && pinMap.sessionId) {
       targetSessionId = pinMap.sessionId;
     } else {
+      const { getSupabaseConfig } = await import('./supabase');
+      const cfg = getSupabaseConfig();
+      if (!cfg.url || !cfg.key) {
+        return { ok: false, message: 'Código não encontrado. Para parear entre dispositivos, configure o Supabase em Configurações > Sincronização.' };
+      }
       return { ok: false, message: 'Código de pareamento inválido ou expirado.' };
     }
   }
 
   const session = await loadAuthRecord(`qr_session:${targetSessionId}`);
   if (!session) {
+    const { getSupabaseConfig } = await import('./supabase');
+    const cfg = getSupabaseConfig();
+    if (!cfg.url || !cfg.key) {
+      return { ok: false, message: 'Sessão não encontrada. Para parear entre dispositivos, configure o Supabase em Configurações > Sincronização.' };
+    }
     return { ok: false, message: 'Código QR ou sessão de login não encontrada.' };
   }
 
@@ -554,6 +575,7 @@ export async function authorizeQrLoginSession(
 
 /**
  * Logs in using only a sync key, without Google or password.
+ * Restores the existing account bound to that sync key when available.
  */
 export async function loginWithSyncKey(
   syncKey: string
@@ -563,14 +585,80 @@ export async function loginWithSyncKey(
     return { ok: false, message: 'Informe uma chave de sincronização válida.' };
   }
 
-  const username = cleanKey.replace(/^MBC-/, '').split('-')[0].toLowerCase() || 'usuario';
-  const authUser: AuthUser = {
-    email: `${username}@lifeorganizer.app`,
-    username,
-    name: username,
-    syncKey: cleanKey,
-    provider: 'email'
-  };
+  // 1. Try to find the existing account bound to this sync key
+  let accountRecord: any = null;
+  try {
+    const lookup = await loadAuthRecord(`auth_sync:${cleanKey}`);
+    if (lookup && lookup.email) {
+      accountRecord = await loadAuthRecord(`auth_account:${lookup.email}`);
+    }
+  } catch (e) {}
+
+  // 1b. Fallback: query Supabase for an account record whose syncKey matches
+  if (!accountRecord) {
+    try {
+      const client = getSupabaseClient();
+      if (client) {
+        const { data } = await client
+          .from('user_sync')
+          .select('data')
+          .filter('sync_key', 'like', 'auth_account:%')
+          .limit(1000);
+        if (Array.isArray(data)) {
+          const found = data.find((row: any) => row?.data?.syncKey?.toUpperCase() === cleanKey);
+          if (found?.data) accountRecord = found.data;
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 2. Fallback: scan local account registry for matching sync key
+  if (!accountRecord) {
+    try {
+      const registryRaw = localStorage.getItem('mbc_registered_accounts_dict') || '{}';
+      const dict = JSON.parse(registryRaw);
+      accountRecord = Object.values(dict).find((acc: any) => acc?.syncKey?.toUpperCase() === cleanKey) || null;
+    } catch (e) {}
+  }
+
+  // 3. Fallback: scan usernames dict
+  if (!accountRecord) {
+    try {
+      const userDictRaw = localStorage.getItem('mbc_registered_usernames_dict') || '{}';
+      const udict = JSON.parse(userDictRaw);
+      for (const u of Object.values(udict) as any[]) {
+        if (u?.email) {
+          const acc = await loadAuthRecord(`auth_account:${u.email}`);
+          if (acc && acc.syncKey?.toUpperCase() === cleanKey) {
+            accountRecord = acc;
+            break;
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  let authUser: AuthUser;
+  if (accountRecord && accountRecord.email) {
+    authUser = {
+      email: accountRecord.email,
+      username: accountRecord.username || accountRecord.email.split('@')[0],
+      name: accountRecord.name || accountRecord.username,
+      photo: accountRecord.photo,
+      syncKey: accountRecord.syncKey || cleanKey,
+      provider: (accountRecord.provider as any) || 'email'
+    };
+  } else {
+    // No existing account found; allow entering with the key but keep a neutral profile
+    const username = cleanKey.replace(/^MBC-/, '').split('-')[0].toLowerCase() || 'usuario';
+    authUser = {
+      email: `${username}@lifeorganizer.app`,
+      username,
+      name: username,
+      syncKey: cleanKey,
+      provider: 'email'
+    };
+  }
 
   try {
     localStorage.setItem('mbc_sync_key', cleanKey);

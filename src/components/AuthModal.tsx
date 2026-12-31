@@ -1,4 +1,4 @@
-import { apiFetch, isNativeApp } from '../utils/apiUrl';
+import { apiFetch, isNativeApp, getApiOrigin } from '../utils/apiUrl';
 import React, { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { motion, AnimatePresence } from 'motion/react';
@@ -88,7 +88,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       setQrSession(session);
       setQrTimer(600);
 
-      const qrPayload = `${window.location.origin}/?qr_session=${session.sessionId}`;
+      const qrBase = getApiOrigin() || window.location.origin;
+      const qrPayload = `${qrBase}/?qr_session=${session.sessionId}`;
       const url = await QRCode.toDataURL(qrPayload, {
         width: 260,
         margin: 2,

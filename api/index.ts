@@ -316,6 +316,12 @@ app.get(["/auth/callback", "/auth/callback/", "/api/auth/callback"], async (req,
   }
 
   try {
+    // Native Android flow: do not exchange the code on the server (it would consume
+    // the one-time code). Just forward it to the native deep link; the app exchanges it.
+    if (nativeRedirect) {
+      return res.redirect(`${nativeRedirect}?code=${encodeURIComponent(String(code))}&redirect_uri=${encodeURIComponent(stateRedirectUri)}`);
+    }
+
     const client_id = process.env.GOOGLE_CLIENT_ID || process.env.CLIENT_ID || process.env.OAUTH_CLIENT_ID;
     const client_secret = process.env.GOOGLE_CLIENT_SECRET || process.env.CLIENT_SECRET || process.env.OAUTH_CLIENT_SECRET;
     const redirectUri = stateRedirectUri;

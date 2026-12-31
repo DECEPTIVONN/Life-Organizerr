@@ -1,4 +1,4 @@
-import { apiFetch, isNativeApp } from '../utils/apiUrl';
+import { apiFetch, isNativeApp, getApiOrigin } from '../utils/apiUrl';
 import React, { useState, useEffect } from 'react';
 import { requestNotificationPermission, sendSystemNotification } from '../lib/notificationHelper';
 import { NotificationSettings } from './NotificationSettings';
@@ -598,10 +598,11 @@ export default function SettingsView({
     try {
       const session = await createQrLoginSession();
       setConnectQrSession(session);
-      setConnectQrCountdown(300);
+      setConnectQrCountdown(600);
 
       // Payload do QR Code com link direto e parâmetros de sessão
-      const qrPayload = `${window.location.origin}/?qr_session=${session.sessionId}`;
+      const qrBase = getApiOrigin() || window.location.origin;
+      const qrPayload = `${qrBase}/?qr_session=${session.sessionId}`;
       const url = await QRCode.toDataURL(qrPayload, {
         width: 280,
         margin: 2,
@@ -4442,7 +4443,7 @@ export default function SettingsView({
                       <div className="flex flex-col items-center justify-center p-3 text-center space-y-2">
                         <AlertTriangle className="h-8 w-8 text-amber-500" />
                         <p className="text-[11px] font-bold text-zinc-800">QR Code expirado</p>
-                        <p className="text-[9px] text-zinc-500">A duração de 5 minutos encerrou.</p>
+                        <p className="text-[9px] text-zinc-500">A duração de 10 minutos encerrou.</p>
                         <button
                           type="button"
                           onClick={generateNewDeviceQr}
