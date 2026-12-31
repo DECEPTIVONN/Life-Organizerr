@@ -1,0 +1,145 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    name: Build and publish APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Compute version
+        id: version
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          VERSION_CODE=$((1000 + ${{ github.run_number }}))
+          VERSION_NAME="${PKG_VERSION}.${{ github.run_number }}"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build signed release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon \
+            -PversionCode=${{ steps.version.outputs.code }} \
+            -PversionName=${{ steps.version.outputs.name }}
+        env:
+          PLANNER_KEYSTORE_PASSWORD: ${{ secrets.PLANNER_KEYSTORE_PASSWORD }}
+          PLANNER_KEY_ALIAS: ${{ secrets.PLANNER_KEY_ALIAS }}
+          PLANNER_KEY_PASSWORD: ${{ secrets.PLANNER_KEY_PASSWORD }}
+
+      - name: Prepare release files
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          APK_URL: https://github.com/${{ github.repository }}/releases/download/android-latest/planner-latest.apk
+        run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/planner-latest.apk
+          node <<'NODE'
+          const fs = require('fs');
+          const meta = {
+            versionCode: Number(process.env.VERSION_CODE),
+            versionName: process.env.VERSION_NAME,
+            apkUrl: process.env.APK_URL,
+            commit: process.env.GITHUB_SHA,
+            branch: process.env.GITHUB_REF_NAME,
+            builtAt: new Date().toISOString(),
+            notes: `Build automático do branch ${process.env.GITHUB_REF_NAME} (${String(process.env.GITHUB_SHA).slice(0, 7)}).`
+          };
+          fs.writeFileSync('release-artifacts/version.json', JSON.stringify(meta, null, 2));
+          const marker = `<!-- PLANNER_UPDATE_JSON\n${JSON.stringify(meta)}\n-->`;
+          const body = [
+            `## Planner Android APK — build ${meta.versionCode}`,
+            '',
+            `- Versão: \`${meta.versionName}\``,
+            `- Branch: \`${meta.branch}\``,
+            `- Commit: \`${meta.commit}\``,
+            `- Gerado em: ${meta.builtAt}`,
+            '',
+            'Baixe o APK em **Assets** abaixo: `planner-latest.apk`.',
+            '',
+            'O próprio aplicativo detecta novas versões publicadas nesta release e baixa o APK automaticamente.',
+            '',
+            '### Permissões usadas pelo app',
+            '- Notificações e alarmes exatos (alarmes de tarefas, rotina, notas, timers e revisões em segundo plano)',
+            '- Reinício do aparelho (restaurar alarmes após desligar/ligar)',
+            '- Instalação de aplicativos (atualizações automáticas em formato APK)',
+            '',
+            'Keystore de assinatura de código aberto incluído no repositório para permitir atualizações incrementais.',
+            '',
+            marker,
+            ''
+          ].join('\n');
+          fs.writeFileSync('release-body.md', body);
+          NODE
+          ls -lh release-artifacts
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: planner-android-apk-${{ steps.version.outputs.name }}
+          path: release-artifacts/
+          retention-days: 30
+
+      - name: Publish rolling GitHub Release (auto-update source)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Planner Android APK — build ${{ steps.version.outputs.code }} (${{ steps.version.outputs.name }})
+          body_path: release-body.md
+          files: |
+            release-artifacts/planner-latest.apk
+            release-artifacts/version.json
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true

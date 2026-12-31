@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { sendSystemNotification, requestNotificationPermission } from '../lib/notificationHelper';
+import { sendSystemNotification, requestNotificationPermission, isNativePlatform } from '../lib/notificationHelper';
 import { 
   CheckSquare, 
   Plus, 
@@ -827,6 +827,8 @@ export default function ChecklistView({
 
   // Notification scheduler for tasks with reminderTime
   useEffect(() => {
+    // On native Android the tasks are scheduled by the OS via @capacitor/local-notifications.
+    if (isNativePlatform()) return;
     if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
 
     const checkReminders = () => {

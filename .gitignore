@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Android CI release artifacts
+release-artifacts/

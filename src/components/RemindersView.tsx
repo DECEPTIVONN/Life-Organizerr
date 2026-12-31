@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { QuickReminder } from '../types';
 import { PomodoroIcon } from './icons/PomodoroIcon';
-import { sendSystemNotification, requestNotificationPermission } from '../lib/notificationHelper';
+import { sendSystemNotification, requestNotificationPermission, isNativePlatform } from '../lib/notificationHelper';
 
 export const getCategoryIcon = (cat?: string) => {
   switch (cat) {
@@ -162,8 +162,9 @@ export default function RemindersView({
     }
   }, [openNewModalDirectly]);
 
-  // Request browser notification permissions on mount
+  // Request browser notification permissions on mount (web/PWA only)
   useEffect(() => {
+    if (isNativePlatform()) return;
     if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
       Notification.requestPermission();
     }
@@ -191,10 +192,12 @@ export default function RemindersView({
               hasChanges = true;
               if (r.soundEnabled) playReminderChime();
               const iconPrefix = r.mode === 'pomodoro' ? '🍅' : '⏰';
-              sendSystemNotification(`${iconPrefix} Lembrete Concluído: ${r.title}`, {
-                body: r.description || `Tempo total atingido! ${r.category ? `[${r.category}]` : ''}`,
-                tag: `reminder-${r.id}`
-              });
+              if (!isNativePlatform()) {
+                sendSystemNotification(`${iconPrefix} Lembrete Concluído: ${r.title}`, {
+                  body: r.description || `Tempo total atingido! ${r.category ? `[${r.category}]` : ''}`,
+                  tag: `reminder-${r.id}`
+                });
+              }
               setActiveAlarm(r);
               return {
                 ...r,
@@ -210,10 +213,12 @@ export default function RemindersView({
                 // Focus phase ended -> Start break phase
                 if (r.soundEnabled) playReminderChime();
                 const breakMins = r.pomodoroBreakMinutes || 5;
-                sendSystemNotification(`☕ Hora da Pausa! - ${r.title}`, {
-                  body: `Ciclo de foco finalizado! Descanse por ${breakMins} minutos.`,
-                  tag: `pomo-break-${r.id}`
-                });
+                if (!isNativePlatform()) {
+                  sendSystemNotification(`☕ Hora da Pausa! - ${r.title}`, {
+                    body: `Ciclo de foco finalizado! Descanse por ${breakMins} minutos.`,
+                    tag: `pomo-break-${r.id}`
+                  });
+                }
                 return {
                   ...r,
                   pomodoroCurrentPhase: 'break' as const,
@@ -224,10 +229,12 @@ export default function RemindersView({
                 if (r.soundEnabled) playReminderChime();
                 const focusMins = r.pomodoroFocusMinutes || 25;
                 const nextCycle = (r.pomodoroCurrentCycle || 1) + 1;
-                sendSystemNotification(`⚡ Fim da Pausa! De volta ao Foco - ${r.title}`, {
-                  body: `Hora de retomar o foco (Ciclo ${nextCycle}${r.pomodoroTotalCycles ? ` de ${r.pomodoroTotalCycles}` : ''}).`,
-                  tag: `pomo-focus-${r.id}`
-                });
+                if (!isNativePlatform()) {
+                  sendSystemNotification(`⚡ Fim da Pausa! De volta ao Foco - ${r.title}`, {
+                    body: `Hora de retomar o foco (Ciclo ${nextCycle}${r.pomodoroTotalCycles ? ` de ${r.pomodoroTotalCycles}` : ''}).`,
+                    tag: `pomo-focus-${r.id}`
+                  });
+                }
                 return {
                   ...r,
                   pomodoroCurrentPhase: 'focus' as const,
@@ -244,10 +251,12 @@ export default function RemindersView({
             if (now >= fullScheduledTs) {
               hasChanges = true;
               if (r.soundEnabled) playReminderChime();
-              sendSystemNotification(`⏰ Horário Chegado: ${r.title}`, {
-                body: r.description || `Hora agendada (${r.scheduledTime}) atingida!`,
-                tag: `reminder-sched-${r.id}`
-              });
+              if (!isNativePlatform()) {
+                sendSystemNotification(`⏰ Horário Chegado: ${r.title}`, {
+                  body: r.description || `Hora agendada (${r.scheduledTime}) atingida!`,
+                  tag: `reminder-sched-${r.id}`
+                });
+              }
               setActiveAlarm(r);
               return {
                 ...r,

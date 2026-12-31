@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { requestNotificationPermission, sendSystemNotification } from '../lib/notificationHelper';
 import { NotificationSettings } from './NotificationSettings';
+import { AppUpdateCard } from './AppUpdateCard';
 import { 
   User, 
   Lock, 
@@ -2543,8 +2544,11 @@ export default function SettingsView({
 
             {/* Switch items */}
             <div className="space-y-4">
-              {/* New Web Push & Server Background Notification Diagnostic Center */}
+              {/* Native Android / Web Push notification center */}
               <NotificationSettings syncKey={syncKey} />
+
+              {/* Android APK automatic update center (GitHub Releases) */}
+              <AppUpdateCard />
 
               {/* Meu Dia Reminder */}
               <div className="p-4 bg-zinc-950 border border-zinc-900 rounded-2xl space-y-3">

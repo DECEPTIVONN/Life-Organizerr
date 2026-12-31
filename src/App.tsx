@@ -70,7 +70,10 @@ import {
   getWeekNumber
 } from './utils/reviewReminderUtils';
 import { normalizeCardIconName } from './utils/cardIconUtils';
-import { sendSystemNotification, syncAlarmsToServiceWorker } from './lib/notificationHelper';
+import { sendSystemNotification, syncAlarmsToServiceWorker, isNativePlatform } from './lib/notificationHelper';
+import { attachNativeNotificationNavigation, requestNativeNotificationPermission } from './lib/nativeNotifications';
+import { initAutoUpdater } from './lib/appUpdater';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 
 import { DEFAULT_VISION_BOARD_CARDS } from './utils/visionBoardDefaults';
 import type { BankAccount, CreditCardItem, DebtItem, BudgetLimit } from './components/FinancesView';
@@ -2099,10 +2102,107 @@ export default function App() {
     return () => clearInterval(heartbeatInterval);
   }, [userEmail, syncKey]);
 
+  // --- Native Android notification navigation & automatic APK update checks ---
+  useEffect(() => {
+    initAutoUpdater();
+    attachNativeNotificationNavigation().catch(() => {});
+
+    // Ask for notification permission once on first native launch so scheduled alarms can fire.
+    if (isNativePlatform()) {
+      const promptTimer = window.setTimeout(async () => {
+        try {
+          if (localStorage.getItem('planner_native_notif_prompted') === 'true') return;
+          localStorage.setItem('planner_native_notif_prompted', 'true');
+          const granted = await requestNativeNotificationPermission();
+          if (granted) {
+            window.dispatchEvent(new Event('planner:resync-alarms'));
+          }
+        } catch {}
+      }, 3000);
+      return () => window.clearTimeout(promptTimer);
+    }
+  }, []);
+
+  // Deep-link navigation when a native notification is tapped
+  useEffect(() => {
+    const handleNativeNavigate = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      const rawUrl: string = typeof detail.url === 'string' ? detail.url : '/';
+      if (!rawUrl) return;
+
+      try {
+        const parsed = new URL(rawUrl, 'https://localhost');
+        const hashPart = parsed.hash.replace(/^#/, '');
+        const [hashPath, hashQuery] = hashPart.split('?');
+        const params = new URLSearchParams(hashQuery || parsed.search.replace(/^\?/, ''));
+        const path = (hashPath && hashPath !== '/' ? hashPath : parsed.pathname) || '/';
+        const cleanPath = path.replace(/^\//, '').replace(/\/$/, '');
+
+        const openReview = params.get('openReview');
+        if (openReview === 'weekly' || openReview === 'monthly') {
+          const now = new Date();
+          setActiveTab('anuais');
+          if (openReview === 'weekly') {
+            setIsWeeklyReviewsOpen(true);
+            setTargetReviewRequest({
+              type: 'weekly',
+              year: now.getFullYear(),
+              weekNumber: getWeekNumber(now),
+              timestamp: Date.now()
+            });
+          } else {
+            const target = getTargetReviewMonthAndYear(getReviewRemindersSettings(), now);
+            setIsMonthlyReviewOpen(true);
+            setTargetReviewRequest({
+              type: 'monthly',
+              year: target.year,
+              month: target.month,
+              timestamp: Date.now()
+            });
+          }
+          return;
+        }
+
+        switch (cleanPath) {
+          case 'checklist':
+            setActiveTab('checklist');
+            break;
+          case 'rotina':
+            setChecklistActiveTab('rotina');
+            setActiveTab('rotina');
+            break;
+          case 'notas':
+            setActiveTab('notas');
+            break;
+          case 'agenda':
+            setActiveTab('calendario');
+            break;
+          case 'lembretes':
+            setActiveTab('lembretes');
+            break;
+          case 'revisoes':
+            setActiveTab('anuais');
+            break;
+          case 'meu-dia':
+            setActiveTab('dashboard');
+            break;
+          default:
+            if (cleanPath === '') setActiveTab('dashboard');
+            break;
+        }
+      } catch (err) {
+        console.warn('[Planner] Failed to handle notification navigation:', err);
+      }
+    };
+
+    window.addEventListener('planner:navigate', handleNativeNavigate);
+    return () => window.removeEventListener('planner:navigate', handleNativeNavigate);
+  }, []);
+
   // --- Central Notification Scheduler & SW Alarm Synchronizer ---
   const notifiedKeysRef = useRef<Set<string>>(new Set());
 
-  // Synchronize active alarms/reminders/tasks with Service Worker for background persistence
+  // Synchronize active alarms/reminders/tasks with Service Worker (web) or Android native scheduler (APK)
   useEffect(() => {
     const doSync = () => {
       const dailySpaceNotifEnabled = localStorage.getItem('mbc_daily_workspace_notif_enabled') !== 'false';
@@ -2126,10 +2226,28 @@ export default function App() {
 
     const handleStorageChange = () => doSync();
     window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, [reminders, dailyTasks, routine, gridRoutine, notes, calendarNotes]);
+    window.addEventListener('planner:resync-alarms', handleStorageChange);
+    window.addEventListener('mbc_review_reminders_changed', handleStorageChange);
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      window.removeEventListener('planner:resync-alarms', handleStorageChange);
+      window.removeEventListener('mbc_review_reminders_changed', handleStorageChange);
+    };
+  }, [
+    reminders,
+    dailyTasks,
+    routine,
+    gridRoutine,
+    notes,
+    calendarNotes,
+    dailyWorkspaceSettings,
+    backgroundNotificationsEnabled
+  ]);
 
   useEffect(() => {
+    // On the Android APK, alarms are scheduled natively by the OS.
+    // The foreground JS timers below are only used by the web/PWA version.
+    if (isNativePlatform()) return;
     if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
 
     const checkNotifications = async () => {
@@ -4533,6 +4651,9 @@ export default function App() {
           initialTab={appReminderModalTab}
         />
       )}
+
+      {/* Aviso global de atualização automática do APK Android */}
+      <AppUpdateBanner />
     </div>
   );
 }

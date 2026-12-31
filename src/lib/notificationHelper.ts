@@ -1,8 +1,22 @@
-// System Notification & Background Alarm Manager for Life Organizer PWA
+// System Notification & Background Alarm Manager for Life Organizer PWA + native Android app
 import { buildAllAlarms } from './alarmBuilder';
 import { debouncedSyncAlarms, immediateCancelAlarm } from './alarmSync';
+import { getReviewRemindersSettings } from '../utils/reviewReminderUtils';
+import {
+  isNativePlatform as nativePlatformCheck,
+  requestNativeNotificationPermission,
+  sendNativeImmediateNotification,
+  scheduleNativeAlarms
+} from './nativeNotifications';
+
+export function isNativePlatform(): boolean {
+  return nativePlatformCheck();
+}
 
 export async function requestNotificationPermission(): Promise<boolean> {
+  if (nativePlatformCheck()) {
+    return requestNativeNotificationPermission();
+  }
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
   }
@@ -20,15 +34,21 @@ export async function sendSystemNotification(
   title: string,
   options?: NotificationOptions & { body?: string; tag?: string }
 ): Promise<boolean> {
+  const resolvedTitle = title.includes('Life Organizer') ? title : `Life Organizer • ${title}`;
+
+  if (nativePlatformCheck()) {
+    return sendNativeImmediateNotification(resolvedTitle, options?.body, {
+      tag: options?.tag,
+      extra: (options as any)?.data
+    });
+  }
+
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
   }
 
   const granted = await requestNotificationPermission();
   if (!granted) return false;
-
-  // Always brand the notification with Life Organizer
-  const resolvedTitle = title.includes('Life Organizer') ? title : `Life Organizer • ${title}`;
 
   const defaultOptions: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
     icon: '/icon-192.png',
@@ -127,11 +147,43 @@ export async function syncAlarmsToServiceWorker(payload: {
   dailySpaceTime?: string;
   backgroundEnabled?: boolean;
 }, syncKey?: string) {
+  const isBgEnabled = payload.backgroundEnabled !== false;
+
+  // --- Native Android/iOS path: schedule alarms with the OS (works with app closed/background) ---
+  if (nativePlatformCheck()) {
+    try {
+      const reviewSettings = getReviewRemindersSettings();
+      const nativeAlarms = isBgEnabled
+        ? buildAllAlarms({
+            reminders: payload.reminders,
+            dailyTasks: payload.dailyTasks,
+            routine: payload.routine,
+            gridRoutine: payload.gridRoutine,
+            notes: payload.notes,
+            calendarNotes: payload.calendarNotes,
+            dailySpaceEnabled: payload.dailySpaceEnabled,
+            dailySpaceTime: payload.dailySpaceTime,
+            weeklyReview: { ...reviewSettings.weekly, enabled: reviewSettings.weekly.enabled },
+            monthlyReview: { ...reviewSettings.monthly, enabled: reviewSettings.monthly.enabled }
+          })
+        : [];
+
+      scheduleNativeAlarms(nativeAlarms)
+        .then((ok) => {
+          if (ok) {
+            localStorage.setItem('mbc_native_notifications_scheduled', String(nativeAlarms.length));
+          }
+        })
+        .catch((err) => console.warn('[Planner Native] Alarm scheduling warning:', err));
+    } catch (err) {
+      console.warn('[Planner Native] Alarm build warning:', err);
+    }
+    return;
+  }
+
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
 
   const alarms: ScheduledAlarmItem[] = [];
-
-  const isBgEnabled = payload.backgroundEnabled !== false;
 
   // 1. Reminders (Pomodoro, Timer, Cronometer, Schedule)
   if (isBgEnabled && payload.reminders) {
@@ -296,6 +348,7 @@ export async function syncAlarmsToServiceWorker(payload: {
   // 2. Dispatch UTC-precise alarms to the server push scheduler
   try {
     const effectiveSyncKey = (typeof localStorage !== 'undefined' ? localStorage.getItem('mbc_sync_key') : undefined) || syncKey || 'GUEST';
+    const reviewSettings = getReviewRemindersSettings();
     const serverAlarms = buildAllAlarms({
       reminders: payload.reminders,
       dailyTasks: payload.dailyTasks,
@@ -304,7 +357,9 @@ export async function syncAlarmsToServiceWorker(payload: {
       notes: payload.notes,
       calendarNotes: payload.calendarNotes,
       dailySpaceEnabled: payload.dailySpaceEnabled,
-      dailySpaceTime: payload.dailySpaceTime
+      dailySpaceTime: payload.dailySpaceTime,
+      weeklyReview: reviewSettings.weekly,
+      monthlyReview: reviewSettings.monthly
     });
 
     debouncedSyncAlarms(serverAlarms, effectiveSyncKey);
