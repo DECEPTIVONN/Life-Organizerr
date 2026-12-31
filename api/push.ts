@@ -14,8 +14,8 @@ import {
   getSubscriptionsBySyncKey,
   getStats,
   ScheduledAlarmRecord
-} from "./server/db";
-import { rearm } from "./server/scheduler";
+} from "./server/db.js";
+import { rearm } from "./server/scheduler.js";
 
 export const pushRouter = express.Router();
 

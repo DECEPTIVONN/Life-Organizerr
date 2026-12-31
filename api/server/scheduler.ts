@@ -10,7 +10,7 @@ import {
   updateSubscriptionStatus,
   ScheduledAlarmRecord,
   PushSubscriptionRecord
-} from "./db";
+} from "./db.js";
 
 let timer: NodeJS.Timeout | null = null;
 let lastTickAt = Date.now();
