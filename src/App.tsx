@@ -2896,6 +2896,7 @@ export default function App() {
               const merged: any[] = Array.isArray(remoteRecord.data.calendarNotes) ? [...remoteRecord.data.calendarNotes] : [];
               const byDate = new Map<string, any>();
               for (const n of merged) { if (n?.date) byDate.set(n.date, n); }
+              let mergedChanged = false;
               for (const src of sources) {
                 const arr = Array.isArray(src?.calendarNotes) ? src.calendarNotes : [];
                 for (const n of arr) {
@@ -2904,6 +2905,7 @@ export default function App() {
                   if (!existing) {
                     merged.push(n);
                     byDate.set(n.date, n);
+                    mergedChanged = true;
                   } else {
                     // Keep the richer record (more checklist items / text).
                     const score = (x: any) => (Array.isArray(x?.checklist) ? x.checklist.length : 0) + (x?.journalText?.length || 0) + (x?.gratitudeText?.length || 0) + (x?.prayerText?.length || 0);
@@ -2911,12 +2913,14 @@ export default function App() {
                       const idx = merged.indexOf(existing);
                       if (idx >= 0) merged[idx] = n;
                       byDate.set(n.date, n);
+                      mergedChanged = true;
                     }
                   }
                 }
               }
-              if (merged.length > (Array.isArray(remoteRecord.data.calendarNotes) ? remoteRecord.data.calendarNotes.length : 0)) {
+              if (mergedChanged) {
                 remoteRecord.data = { ...remoteRecord.data, calendarNotes: merged };
+                (remoteRecord as any)._mergedChanged = true;
               }
             } catch (e) {}
             if (remoteRecord.updated_at) {
@@ -2926,6 +2930,15 @@ export default function App() {
             // The echo guard in applyIncomingData is meant for realtime updates, not for restoring saved data.
             applyIncomingData(remoteRecord.data, remoteRecord.updated_at, isInitial ? undefined : remoteRecord.originDeviceId);
             await saveOfflineSnapshot(`latest_${syncKey}`, remoteRecord.data);
+            // If merge recovered extra Meu Dia records, push the merged state back to the cloud.
+            if ((remoteRecord as any)._mergedChanged) {
+              try {
+                const nowIso = new Date().toISOString();
+                await saveToSupabase(syncKey, remoteRecord.data);
+                lastSyncedStateRef.current = safeStringify(remoteRecord.data);
+                lastRemoteUpdatedAtRef.current = nowIso;
+              } catch (e) {}
+            }
             if (isInitial) {
               remoteHadMeaningfulRef.current = true;
               loadedFromRemoteRef.current = true;
@@ -2951,16 +2964,24 @@ export default function App() {
               const base = Array.isArray(offlineSnapshot.calendarNotes) ? [...offlineSnapshot.calendarNotes] : [];
               const byDate = new Map<string, any>();
               for (const n of base) if (n?.date) byDate.set(n.date, n);
+              let offChanged = false;
               for (const src of extras) {
                 for (const n of (Array.isArray(src.calendarNotes) ? src.calendarNotes : [])) {
                   if (!n?.date) continue;
-                  if (!byDate.has(n.date)) { base.push(n); byDate.set(n.date, n); }
+                  if (!byDate.has(n.date)) { base.push(n); byDate.set(n.date, n); offChanged = true; }
                 }
               }
               offlineSnapshot.calendarNotes = base;
             } catch (e) {}
             applyIncomingData(offlineSnapshot);
             if (isInitial) { remoteHadMeaningfulRef.current = true; loadedFromRemoteRef.current = true; }
+            // Restore cloud from offline snapshot (cloud had no meaningful data).
+            try {
+              const nowIso = new Date().toISOString();
+              await saveToSupabase(syncKey, offlineSnapshot);
+              lastSyncedStateRef.current = safeStringify(offlineSnapshot);
+              lastRemoteUpdatedAtRef.current = nowIso;
+            } catch (e) {}
           }
         }
         if (isSubscribed) setSyncStatus('synced');
