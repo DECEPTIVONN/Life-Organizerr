@@ -157,6 +157,11 @@ export const CinematicBackground: React.FC<CinematicBackgroundProps> = ({
   themeMode = 'dark',
 }) => {
   const isLight = themeMode === 'light';
+  const isNative = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const cap = (window as any).Capacitor;
+    return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+  }, []);
 
   // AMOLED mode: pure zero-light black for maximum battery saving (only in dark mode)
   if (!isLight && mode === 'amoled') {
@@ -195,35 +200,45 @@ export const CinematicBackground: React.FC<CinematicBackgroundProps> = ({
           <div className="absolute inset-0 overflow-hidden pointer-events-none">
             {/* ONDA A: AURORA ZÊNITE LÍQUIDA */}
             <div
-              className={`absolute -top-32 left-1/2 w-[140vw] max-w-[1500px] h-[520px] blur-[140px] pointer-events-none ${
+              className={`absolute -top-32 left-1/2 w-[140vw] max-w-[1500px] h-[520px] pointer-events-none ${
+                isNative ? '' : 'blur-[140px]'
+              } ${
                 animated ? 'animate-fluid-aurora' : '-translate-x-1/2'
               }`}
               style={{
-                background: `radial-gradient(ellipse 65% 50% at 50% 35%, ${activeCore} 0%, ${activeHalo} 55%, transparent 80%)`,
+                background: isNative
+                  ? `radial-gradient(ellipse 62% 52% at 50% 35%, ${activeCore} 0%, ${activeHalo} 42%, transparent 72%)`
+                  : `radial-gradient(ellipse 65% 50% at 50% 35%, ${activeCore} 0%, ${activeHalo} 55%, transparent 80%)`,
                 opacity: multiplier,
-                transition: 'background 1.1s cubic-bezier(0.16, 1, 0.3, 1)',
+                transition: isNative ? undefined : 'background 1.1s cubic-bezier(0.16, 1, 0.3, 1)',
               }}
             />
 
             {/* ONDA B: DERIVA DE LUZ SECUNDÁRIA */}
             <div
-              className={`absolute top-0 right-[15%] w-[650px] h-[450px] blur-[150px] pointer-events-none ${
-                animated ? 'animate-fluid-drift' : ''
+              className={`absolute top-0 right-[15%] w-[650px] h-[450px] pointer-events-none ${
+                isNative ? '' : 'blur-[150px]'
+              } ${
+                animated && !isNative ? 'animate-fluid-drift' : ''
               }`}
               style={{
-                background: `radial-gradient(circle, ${palette.orb1} 0%, ${palette.accent} 50%, transparent 75%)`,
+                background: isNative
+                  ? `radial-gradient(circle, ${palette.orb1} 0%, ${palette.accent} 42%, transparent 70%)`
+                  : `radial-gradient(circle, ${palette.orb1} 0%, ${palette.accent} 50%, transparent 75%)`,
                 opacity: multiplier * 0.85,
-                transition: 'background 1.1s cubic-bezier(0.16, 1, 0.3, 1)',
+                transition: isNative ? undefined : 'background 1.1s cubic-bezier(0.16, 1, 0.3, 1)',
               }}
             />
 
             {/* ONDA C: ECO PROFUNDO INFERIOR */}
             <div
-              className="absolute -bottom-36 left-[8%] w-[600px] h-[450px] blur-[160px] pointer-events-none opacity-70"
+              className={`absolute -bottom-36 left-[8%] w-[600px] h-[450px] pointer-events-none opacity-70 ${
+                isNative ? '' : 'blur-[160px]'
+              }`}
               style={{
-                background: `radial-gradient(circle, ${palette.orb2} 0%, transparent 70%)`,
+                background: `radial-gradient(circle, ${palette.orb2} 0%, transparent 68%)`,
                 opacity: multiplier * 0.7,
-                transition: 'background 1.1s cubic-bezier(0.16, 1, 0.3, 1)',
+                transition: isNative ? undefined : 'background 1.1s cubic-bezier(0.16, 1, 0.3, 1)',
               }}
             />
           </div>
@@ -285,8 +300,8 @@ export const CinematicBackground: React.FC<CinematicBackgroundProps> = ({
         />
       )}
 
-      {/* 4. 🎞️ MICRO-GRANULAÇÃO ANALÓGICA ULTRA-SUTIL (Organic Film Grain) */}
-      {!isMinimal && (
+      {/* 4. 🎞️ MICRO-GRANULAÇÃO ANALÓGICA ULTRA-SUTIL (skip on native Android WebView for 60fps GPU scrolling) */}
+      {!isMinimal && !isNative && (
         <div
           className={`absolute inset-0 pointer-events-none ${
             isLight ? 'opacity-[0.012] mix-blend-multiply' : 'opacity-[0.016] mix-blend-overlay'

@@ -118,8 +118,11 @@ public class FullscreenPlugin extends Plugin {
                 }
             }
 
+            boolean changed = currentFullscreen != enabled;
             currentFullscreen = enabled;
-            ViewCompat.requestApplyInsets(decorView);
+            if (changed) {
+                ViewCompat.requestApplyInsets(decorView);
+            }
         });
     }
 

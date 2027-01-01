@@ -3252,12 +3252,21 @@ export default function App() {
       }
     }
 
-    // 4. Efficient background polling (every 20s as fallback while tab is active - realtime channels handle instant changes)
+    const isNativeRuntime = (() => {
+      try {
+        const cap = (window as any).Capacitor;
+        return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+      } catch {
+        return false;
+      }
+    })();
+
+    // 4. Efficient background polling (realtime channels handle instant changes)
     const pollingInterval = setInterval(() => {
       if (isSubscribed && document.visibilityState === 'visible') {
         checkRemoteData(false);
       }
-    }, 20000);
+    }, isNativeRuntime ? 45000 : 20000);
 
     // 5. Instant check on window focus, online event, or visibility change
     const handleFocusOrOnline = () => {
@@ -3271,9 +3280,10 @@ export default function App() {
 
     // 6. Throttled touch/click interaction refresh (refreshes if user taps after idle)
     let lastInteractionCheckTime = 0;
+    const interactionCooldownMs = isNativeRuntime ? 45000 : 12000;
     const handleUserInteraction = () => {
       const now = Date.now();
-      if (now - lastInteractionCheckTime > 12000 && isSubscribed && document.visibilityState === 'visible') {
+      if (now - lastInteractionCheckTime > interactionCooldownMs && isSubscribed && document.visibilityState === 'visible') {
         lastInteractionCheckTime = now;
         checkRemoteData(false);
       }
@@ -3371,21 +3381,31 @@ export default function App() {
       loadingScreenVerticalImage,
       loadingScreenHorizontalImage
     };
-    const currentSerialized = safeStringify(currentData);
-
-    // If current state matches the last synced state, do not push (prevents loops)
-    if (currentSerialized === lastSyncedStateRef.current) {
-      return;
-    }
-
-    const currentHasMeaningful = hasMeaningfulData(currentData);
-    // Never push an empty/default state to a cloud key that has no meaningful data yet.
-    if (!currentHasMeaningful && !remoteHadMeaningfulRef.current) {
-      return;
-    }
+    const isNativeRuntime = (() => {
+      try {
+        const cap = (window as any).Capacitor;
+        return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+      } catch {
+        return false;
+      }
+    })();
 
     const performSync = async () => {
       if (isApplyingRemoteUpdateRef.current) return;
+
+      // Defer heavy serialization until the debounce actually fires so taps/typing stay instantaneous
+      const currentSerialized = safeStringify(currentData);
+
+      // If current state matches the last synced state, do not push (prevents loops)
+      if (currentSerialized === lastSyncedStateRef.current) {
+        return;
+      }
+
+      const currentHasMeaningful = hasMeaningfulData(currentData);
+      // Never push an empty/default state to a cloud key that has no meaningful data yet.
+      if (!currentHasMeaningful && !remoteHadMeaningfulRef.current) {
+        return;
+      }
 
       const cleanKey = syncKey.trim().toUpperCase();
       const nowIso = new Date().toISOString();
@@ -3424,14 +3444,13 @@ export default function App() {
       } catch (e) {}
 
       try {
-        // 1. Instantly register in IndexedDB Mutation Queue and save offline snapshot
+        // 1. enqueueMutation atomically writes both mutation_queue AND offline_snapshots (latest_${cleanKey})
         await enqueueMutation({
           syncKey: cleanKey,
           payload: cleanCurrentData,
           type: 'full_state_sync',
           description: 'Sincronização de alterações de estado da aplicação'
         });
-        await saveOfflineSnapshot(`latest_${cleanKey}`, cleanCurrentData);
 
         // 2. Process queue if online
         if (typeof navigator !== 'undefined' && navigator.onLine) {
@@ -3457,7 +3476,7 @@ export default function App() {
       }
     };
 
-    const timeoutId = setTimeout(performSync, 600);
+    const timeoutId = setTimeout(performSync, isNativeRuntime ? 1000 : 600);
 
     // Flush immediately if user switches tabs or navigates away
     const handleVisibilityChange = () => {
