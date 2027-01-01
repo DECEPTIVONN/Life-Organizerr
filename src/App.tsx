@@ -70,6 +70,7 @@ import {
 import {
   hasMeaningfulData,
   mergeSyncPayloads,
+  mergeCalendarNotes,
   clearAccountLocalStorage,
   getLocalDataOwnerKey,
   setLocalDataOwnerKey,
@@ -924,7 +925,10 @@ export default function App() {
                 const pastNotes: any[] = JSON.parse(savedNotesStr);
                 const existingIdx = pastNotes.findIndex(n => n.date === lastReset);
                 if (existingIdx !== -1) {
-                  pastNotes[existingIdx].checklist = parsed;
+                  const existingChecklist = Array.isArray(pastNotes[existingIdx].checklist) ? pastNotes[existingIdx].checklist : [];
+                  if (parsed.length >= existingChecklist.length && parsed.length > 0) {
+                    pastNotes[existingIdx].checklist = parsed;
+                  }
                   pastNotes[existingIdx].isDailyRecord = true;
                 } else {
                   pastNotes.push({
@@ -3850,10 +3854,13 @@ export default function App() {
           const existingIdx = prevNotes.findIndex(n => n.date === lastReset);
           if (existingIdx !== -1) {
             const updated = [...prevNotes];
+            const existingChecklist = Array.isArray(updated[existingIdx].checklist) ? updated[existingIdx].checklist : [];
             updated[existingIdx] = {
               ...updated[existingIdx],
               isDailyRecord: true,
-              checklist: dailyTasks
+              checklist: (dailyTasks.length >= existingChecklist.length && dailyTasks.length > 0)
+                ? dailyTasks
+                : existingChecklist
             };
             return updated;
           } else {
@@ -4642,6 +4649,16 @@ export default function App() {
             syncStatus={syncStatus}
             connectSyncKey={connectSyncKey}
             disconnectSync={disconnectSync}
+            calendarNotes={calendarNotes}
+            onMergeRecoveredCalendarNotes={(recoveredNotes) => {
+              setCalendarNotes((prev) => {
+                const { merged } = mergeCalendarNotes(prev, recoveredNotes);
+                try {
+                  localStorage.setItem('mbc_calendarNotes', JSON.stringify(merged));
+                } catch (e) {}
+                return merged as CalendarNote[];
+              });
+            }}
             addXp={addXp}
             currentScreen={settingsScreen}
             setCurrentScreen={setSettingsScreen}

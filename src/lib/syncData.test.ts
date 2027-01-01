@@ -194,3 +194,16 @@ test('clearAccountLocalStorage removes account data while preserving device conf
   assert.equal(mockLocalStorage.getItem('mbc_supabase_anon_key'), 'anon-key');
   assert.equal(mockLocalStorage.getItem('mbc_device_id'), 'dev-1');
 });
+
+test('mergeCalendarNotes deduplicates empty stub shadowing richer record already inside primary', () => {
+  const primaryWithDuplicates = [
+    { id: 'stub-1', date: '2026-12-08', title: 'Registro Diário (2026-12-08)', content: '', checklist: [] },
+    { id: 'real-1', date: '2026-12-08', title: 'Meu Dia 08/12', journalText: 'Dia incrível!', gratitudeText: 'Saúde' },
+  ];
+  const { merged, changed } = mergeCalendarNotes(primaryWithDuplicates, []);
+  assert.equal(changed, true);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].journalText, 'Dia incrível!');
+  assert.equal(merged[0].gratitudeText, 'Saúde');
+});
+

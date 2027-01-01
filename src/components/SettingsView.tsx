@@ -55,7 +55,12 @@ import {
   Moon
 } from 'lucide-react';
 import { subscribeToMutationQueue, processMutationQueue, clearAllMutations, QueueStatus } from '../lib/indexedDbQueue';
-import { scanRecoverableSyncKeys, type RecoveredSyncKey } from '../lib/dataRecovery';
+import {
+  scanRecoverableSyncKeys,
+  scanMeuDiaDeepRecovery,
+  type RecoveredSyncKey,
+  type MeuDiaDeepRecoveryResult,
+} from '../lib/dataRecovery';
 import { isPlatformAuthenticatorAvailable, verifyBiometric } from '../utils/biometricAuth';
 import { Calendar } from 'lucide-react';
 import { ReviewReminderModal } from './ReviewReminderModal';
@@ -159,6 +164,8 @@ interface SettingsViewProps {
   syncStatus: string;
   connectSyncKey: (key: string) => Promise<void>;
   disconnectSync: () => Promise<void>;
+  calendarNotes?: any[];
+  onMergeRecoveredCalendarNotes?: (mergedNotes: any[]) => void;
   
   // XP & Feedback
   addXp: (xp: number) => void;
@@ -250,6 +257,8 @@ export default function SettingsView({
   syncStatus,
   connectSyncKey,
   disconnectSync,
+  calendarNotes = [],
+  onMergeRecoveredCalendarNotes,
   addXp,
   currentScreen: propCurrentScreen,
   setCurrentScreen: propSetCurrentScreen,
@@ -363,6 +372,9 @@ export default function SettingsView({
   const [recoveryScanning, setRecoveryScanning] = useState(false);
   const [recoveryCandidates, setRecoveryCandidates] = useState<RecoveredSyncKey[]>([]);
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [deepScanLoading, setDeepScanLoading] = useState(false);
+  const [deepScanResult, setDeepScanResult] = useState<MeuDiaDeepRecoveryResult | null>(null);
+  const [deepScanMessage, setDeepScanMessage] = useState<string | null>(null);
 
   // IndexedDB Mutation Queue states
   const [queueStatus, setQueueStatus] = useState<QueueStatus>({
@@ -1114,6 +1126,41 @@ export default function SettingsView({
     }
   };
 
+  const handleDeepScanMeuDia = async () => {
+    setDeepScanLoading(true);
+    setDeepScanMessage(null);
+    try {
+      const res = await scanMeuDiaDeepRecovery(syncKey, calendarNotes);
+      setDeepScanResult(res);
+      if (res.recoverableDates.length > 0) {
+        const decMsg = res.dec2026RecoverableDates.length > 0
+          ? ` (${res.dec2026RecoverableDates.length} de 1–30/dez/2026)`
+          : '';
+        setDeepScanMessage(`Encontrados ${res.recoverableDates.length} registro(s) novo(s) ou mais completo(s)${decMsg}.`);
+      } else {
+        setDeepScanMessage('Nenhum registro extra de Meu Dia encontrado neste aparelho nem na nuvem.');
+      }
+    } catch (err) {
+      setDeepScanMessage('Erro ao executar varredura profunda.');
+    } finally {
+      setDeepScanLoading(false);
+    }
+  };
+
+  const handleApplyDeepRecovery = () => {
+    if (!deepScanResult || !onMergeRecoveredCalendarNotes) return;
+    if (deepScanResult.recoverableDates.length === 0) return;
+    onMergeRecoveredCalendarNotes(deepScanResult.mergedNotes);
+    setDeepScanMessage(
+      `✅ ${deepScanResult.recoverableDates.length} registro(s) mesclado(s) ao Meu Dia! A sincronização enviará tudo para a nuvem em instantes.`
+    );
+    setDeepScanResult({
+      ...deepScanResult,
+      recoverableDates: [],
+      dec2026RecoverableDates: [],
+    });
+  };
+
   const handleDeactivate = () => {
     if (confirm('Tem certeza de que deseja desativar temporariamente a sua conta? Você poderá reativá-la a qualquer momento ao retornar.')) {
       setAccountDeactivated(true);
@@ -1123,11 +1170,6 @@ export default function SettingsView({
 
   const handleLogout = async () => {
     if (confirm('Deseja realmente sair (Log out)? A sessão deste dispositivo será encerrada por segurança.')) {
-      try {
-        await disconnectSync();
-      } catch (e) {
-        console.error('Error disconnecting sync:', e);
-      }
       localStorage.removeItem('mbc_auth_user');
       sessionStorage.removeItem('mbc_auth_user');
       localStorage.removeItem('mbc_sync_key');
@@ -2037,6 +2079,66 @@ export default function SettingsView({
                   ))}
                 </div>
               )}
+
+              {/* Deep Meu Dia / Dez 2026 Scanner */}
+              <div className="pt-3 border-t border-zinc-800/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h6 className="text-[11px] font-bold text-zinc-200">Varredura Profunda — Meu Dia (Dez/2026)</h6>
+                    <p className="text-[9px] text-zinc-500 font-mono leading-snug">
+                      Vasculha fila IndexedDB, snapshots locais, localStorage e todas as chaves do Supabase (inclusive a atual).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDeepScanMeuDia}
+                    disabled={deepScanLoading}
+                    className="px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-bold text-[10px] uppercase rounded-xl transition-all disabled:opacity-50 shrink-0"
+                  >
+                    {deepScanLoading ? 'Varrendo...' : 'Varrer'}
+                  </button>
+                </div>
+
+                {deepScanMessage && (
+                  <p className="text-[10px] font-mono text-zinc-300 leading-snug">{deepScanMessage}</p>
+                )}
+
+                {deepScanResult && (
+                  <div className="space-y-2">
+                    <div className="p-2.5 bg-zinc-950 border border-zinc-800 rounded-xl space-y-1">
+                      {deepScanResult.sources.map((src, idx) => (
+                        <div key={`${src.label}-${idx}`} className="flex items-center justify-between gap-2 text-[9px] font-mono">
+                          <span className="text-zinc-400 truncate">{src.label}</span>
+                          <span className={src.richDec2026Count > 0 ? 'text-emerald-400 shrink-0' : 'text-zinc-500 shrink-0'}>
+                            {src.totalNotes} total · {src.richDec2026Count} dez/26 c/ dados
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {deepScanResult.recoverableDates.length > 0 && onMergeRecoveredCalendarNotes ? (
+                      <div className="space-y-2">
+                        {deepScanResult.dec2026RecoverableDates.length > 0 && (
+                          <p className="text-[9px] font-mono text-emerald-400 break-words">
+                            Datas Dez/2026 recuperáveis: {deepScanResult.dec2026RecoverableDates.join(', ')}
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleApplyDeepRecovery}
+                          className="w-full py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[10px] uppercase tracking-wider rounded-xl transition-all"
+                        >
+                          Mesclar {deepScanResult.recoverableDates.length} registro(s) no Meu Dia
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-[9px] font-mono text-zinc-500 leading-relaxed">
+                        Se os dias 1–30/dez/2026 não aparecerem acima, rode esta mesma varredura no navegador/PC onde você usava antes (antes de limpar cache), importe um backup .json ou verifique os backups/PITR no painel do Supabase.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Dispositivos Conectados Shortcut in Seguridad */}

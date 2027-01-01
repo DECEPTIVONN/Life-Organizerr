@@ -375,10 +375,10 @@ export function mergeCalendarNotes(
   primary: any[] | undefined,
   secondary: any[] | undefined
 ): { merged: any[]; changed: boolean } {
-  const base = Array.isArray(primary) ? [...primary] : [];
+  const inputPrimary = Array.isArray(primary) ? primary : [];
   const extra = Array.isArray(secondary) ? secondary : [];
-  if (extra.length === 0) return { merged: base, changed: false };
 
+  const base: any[] = [];
   const keyToIndex = new Map<string, number>();
   const getKey = (n: any): string | null => {
     if (!n || typeof n !== 'object') return null;
@@ -387,12 +387,27 @@ export function mergeCalendarNotes(
     return null;
   };
 
-  for (let i = 0; i < base.length; i++) {
-    const k = getKey(base[i]);
-    if (k && !keyToIndex.has(k)) keyToIndex.set(k, i);
+  let changed = false;
+
+  // First, deduplicate and merge any duplicate entries sharing the same date/id inside primary
+  // so an empty stub earlier in the array can never shadow a richer record later.
+  for (const item of inputPrimary) {
+    const k = getKey(item);
+    if (!k) {
+      base.push(item);
+      continue;
+    }
+    const existingIdx = keyToIndex.get(k);
+    if (existingIdx === undefined) {
+      keyToIndex.set(k, base.length);
+      base.push(item);
+    } else {
+      const { record } = mergeTwoCalendarNoteRecords(base[existingIdx], item);
+      base[existingIdx] = record;
+      changed = true;
+    }
   }
 
-  let changed = false;
   for (const item of extra) {
     const k = getKey(item);
     if (!k) continue;

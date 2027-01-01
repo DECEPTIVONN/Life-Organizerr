@@ -1,5 +1,6 @@
 import { apiFetch, isNativeApp } from '../utils/apiUrl';
 import React, { useState, useEffect, useRef } from 'react';
+import { scoreCalendarNote } from '../lib/syncData';
 import { 
   Calendar, 
   ChevronLeft, 
@@ -2084,8 +2085,15 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
 
+  const findBestRecordForDate = (dateStr: string) => {
+    const matches = notes.filter(n => n.date === dateStr);
+    if (matches.length === 0) return undefined;
+    if (matches.length === 1) return matches[0];
+    return matches.reduce((best, curr) => (scoreCalendarNote(curr) > scoreCalendarNote(best) ? curr : best), matches[0]);
+  };
+
   // Find record for current selected day
-  const activeRecord = notes.find(n => n.date === selectedDateStr);
+  const activeRecord = findBestRecordForDate(selectedDateStr);
   const activeRecordSerialized = activeRecord ? JSON.stringify({
     journalText: activeRecord.journalText,
     gratitudeText: activeRecord.gratitudeText,
@@ -3345,7 +3353,7 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
                       const isWeekend = cIdx === 0 || cIdx === 6;
                       const isSelected = selectedDateStr === cell.dateStr;
                       const isToday = cell.dateStr === getTodayDateStr();
-                      const cellRecord = notes.find(n => n.date === cell.dateStr);
+                      const cellRecord = findBestRecordForDate(cell.dateStr);
                       const hasDiary = cellRecord && cellRecord.journalText && cellRecord.journalText.trim().length > 0;
                       const hasSpirituality = cellRecord && (
                         (cellRecord.gratitudeText && cellRecord.gratitudeText.trim().length > 0) ||
