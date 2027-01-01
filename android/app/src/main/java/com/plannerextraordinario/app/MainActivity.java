@@ -1,5 +1,6 @@
 package com.plannerextraordinario.app;
 
+import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.WebSettings;
@@ -12,6 +13,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(FullscreenPlugin.class);
+        registerPlugin(LiveTimerPlugin.class);
         super.onCreate(savedInstanceState);
         configureWebViewPerformance();
         FullscreenPlugin.applyIfAutoEnabled(this);
@@ -21,6 +23,8 @@ public class MainActivity extends BridgeActivity {
         try {
             if (getBridge() != null && getBridge().getWebView() != null) {
                 WebView webView = getBridge().getWebView();
+                // Matches the app background so the first paint never flashes white.
+                webView.setBackgroundColor(Color.parseColor("#040405"));
                 webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
                 webView.setVerticalScrollBarEnabled(false);
                 webView.setHorizontalScrollBarEnabled(false);

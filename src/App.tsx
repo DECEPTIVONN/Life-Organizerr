@@ -22,8 +22,6 @@ import { syncAndRegisterCurrentDevice } from './lib/devices';
 import { THEME_PRESETS, applyThemeColor } from './utils/themeColors';
 import { getValidGoogleAccessToken, clearGoogleOAuthSession } from './utils/googleToken';
 import { type LifeSummaryState, defaultState, mergeWithDefaults } from './utils/lifeSummaryDefaults';
-import { DynamicNotch, NotchNotification } from './components/DynamicNotch';
-import { AutoPromptSchedule, AgentConversation } from './types';
 
 // First screen and shared shell are eager; secondary tabs are split into lazy chunks
 // so the Android WebView opens faster and uses less memory.
@@ -45,7 +43,6 @@ const LifeSummaryView = lazy(() => import('./components/LifeSummaryView'));
 const AnuaisView = lazy(() => import('./components/AnuaisView'));
 const RemindersView = lazy(() => import('./components/RemindersView'));
 const ProjetosView = lazy(() => import('./components/ProjetosView'));
-const AgentesView = lazy(() => import('./components/AgentesView').then((m) => ({ default: m.AgentesView })));
 const LeagueRankingView = lazy(() => import('./components/LeagueRankingView').then((m) => ({ default: m.LeagueRankingView })));
 import { CinematicBackground, BackgroundAtmosphereMode, BackgroundAtmosphereIntensity } from './components/CinematicBackground';
 import {
@@ -93,6 +90,7 @@ import { normalizeCardIconName } from './utils/cardIconUtils';
 import { sendSystemNotification, syncAlarmsToServiceWorker, isNativePlatform } from './lib/notificationHelper';
 import { attachNativeNotificationNavigation, requestNativeNotificationPermission, getNativeNotificationStatus, isNativeAndroid } from './lib/nativeNotifications';
 import { setNativeAutoFullscreen } from './lib/nativeFullscreen';
+import { attachLiveTimerListener, consumePendingLiveTimerActions, type LiveTimerEvent } from './lib/liveTimerNotifications';
 import { initAutoUpdater } from './lib/appUpdater';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { NativeHealthBanner } from './components/NativeHealthBanner';
@@ -408,7 +406,8 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState(() => {
-    return localStorage.getItem('mbc_activeTab') || 'dashboard';
+    const saved = localStorage.getItem('mbc_activeTab') || 'dashboard';
+    return saved === 'agentes' ? 'dashboard' : saved;
   });
 
   const [reminders, setReminders] = useState<QuickReminder[]>(() => {
@@ -453,197 +452,6 @@ export default function App() {
     }
   }, [projects]);
 
-  const [autoPrompts, setAutoPrompts] = useState<AutoPromptSchedule[]>(() => {
-    try {
-      const saved = localStorage.getItem('mbc_auto_prompts');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error('Error loading auto prompts:', e);
-    }
-    return [
-      {
-        id: 'prompt_weather_sp',
-        title: 'Previsão do Tempo SP',
-        prompt: 'pesquise e informe a temperatura e previsão do tempo para São Paulo hoje',
-        rawInput: '(todo dias as 15hrs) pesquise e informe a temperatura e previsão do tempo para São Paulo',
-        date: new Date().toISOString().split('T')[0],
-        time: '15:00',
-        recurrence: 'daily',
-        active: true,
-        runCount: 0,
-        createdAt: new Date().toISOString(),
-      }
-    ];
-  });
-
-  const [agentConversations, setAgentConversations] = useState<AgentConversation[]>(() => {
-    try {
-      const saved = localStorage.getItem('mbc_agent_conversations');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {
-      console.error('Error loading agent conversations:', e);
-    }
-    return [
-      {
-        id: 'conv_welcome',
-        title: 'Assistente Inteligente',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        messages: [
-          {
-            id: 'msg_welcome',
-            role: 'assistant',
-            content: 'Olá! Sou seu Agente Inteligente. Posso executar prompts programados automaticamente (como previsões de tempo, lembretes de aniversário ou compras) e exibir avisos no entalhe superior da tela.',
-            timestamp: new Date().toISOString()
-          }
-        ],
-        isAutomatedPrompt: false
-      }
-    ];
-  });
-
-  const [currentNotchNotification, setCurrentNotchNotification] = useState<NotchNotification | null>(null);
-  const [selectedAgentConvId, setSelectedAgentConvId] = useState<string>('conv_welcome');
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('mbc_auto_prompts', JSON.stringify(autoPrompts));
-    } catch (e) {
-      console.error('Error saving auto prompts:', e);
-    }
-  }, [autoPrompts]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('mbc_agent_conversations', JSON.stringify(agentConversations));
-    } catch (e) {
-      console.error('Error saving agent conversations:', e);
-    }
-  }, [agentConversations]);
-
-  // Execute an automated prompt (by scheduler or manually)
-  const executeAutomatedPrompt = async (schedule: AutoPromptSchedule) => {
-    try {
-      const res = await apiFetch('/api/agent/prompt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: schedule.prompt })
-      });
-      const data = await res.json();
-      const responseText = data.response || 'Prompt processado com sucesso.';
-
-      // Create a new conversation in the agent tab WITHOUT opening it ("sem abri-la")
-      const newConv: AgentConversation = {
-        id: 'conv_auto_' + Date.now(),
-        title: schedule.title || schedule.prompt.slice(0, 36),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        messages: [
-          {
-            id: 'msg_user_' + Date.now(),
-            role: 'user',
-            content: schedule.prompt,
-            timestamp: new Date().toISOString(),
-          },
-          {
-            id: 'msg_agent_' + (Date.now() + 1),
-            role: 'assistant',
-            content: responseText,
-            timestamp: new Date().toISOString(),
-          }
-        ],
-        isAutomatedPrompt: true,
-        automatedPromptId: schedule.id,
-      };
-
-      setAgentConversations(prev => [newConv, ...prev]);
-
-      // Calculate next scheduled date based on recurrence
-      setAutoPrompts(prev => prev.map(item => {
-        if (item.id !== schedule.id) return item;
-
-        let nextDate = item.date;
-        let stillActive = item.active;
-
-        if (item.recurrence === 'none') {
-          stillActive = false;
-        } else if (item.recurrence === 'daily') {
-          const d = new Date();
-          d.setDate(d.getDate() + 1);
-          nextDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        } else if (item.recurrence === 'weekly') {
-          const d = new Date();
-          d.setDate(d.getDate() + 7);
-          nextDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        } else if (item.recurrence === 'monthly') {
-          const d = new Date();
-          d.setMonth(d.getMonth() + 1);
-          nextDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        } else if (item.recurrence === 'yearly') {
-          const d = new Date();
-          d.setFullYear(d.getFullYear() + 1);
-          nextDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        }
-
-        return {
-          ...item,
-          active: stillActive,
-          date: nextDate,
-          lastRunAt: new Date().toISOString(),
-          lastResponse: responseText,
-          runCount: (item.runCount || 0) + 1,
-        };
-      }));
-
-      // Display response in the Notch (Entalhe) formatted as: "Agent: (resposta)"
-      setCurrentNotchNotification({
-        id: 'notch_' + Date.now(),
-        type: 'agent',
-        message: `Agent: ${responseText}`,
-        conversationId: newConv.id,
-        timestamp: Date.now(),
-        durationMs: 16000
-      });
-
-      sendSystemNotification(`Agent: ${responseText.slice(0, 90)}...`, {
-        body: responseText,
-        icon: '/favicon.ico'
-      });
-    } catch (err: any) {
-      console.error('Error executing automated prompt:', err);
-    }
-  };
-
-  // Automated Prompts background checker (runs every 15s)
-  useEffect(() => {
-    const checkScheduledPrompts = () => {
-      const now = new Date();
-      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      const currentHours = String(now.getHours()).padStart(2, '0');
-      const currentMinutes = String(now.getMinutes()).padStart(2, '0');
-      const currentTimeStr = `${currentHours}:${currentMinutes}`;
-
-      for (const schedule of autoPrompts) {
-        if (!schedule.active) continue;
-
-        // Matches if date is reached and time has arrived
-        if (schedule.date <= todayStr && schedule.time <= currentTimeStr) {
-          const lastRunTime = schedule.lastRunAt ? new Date(schedule.lastRunAt).getTime() : 0;
-          // Guard against running multiple times within 2 minutes
-          if (Date.now() - lastRunTime > 120000) {
-            executeAutomatedPrompt(schedule);
-          }
-        }
-      }
-    };
-
-    const interval = setInterval(checkScheduledPrompts, 15000);
-    checkScheduledPrompts();
-    return () => clearInterval(interval);
-  }, [autoPrompts]);
-
-
-
   // --- Lifted Navigation Sub-States ---
   const [checklistActiveTab, setChecklistActiveTab] = useState<'checklist' | 'rotina' | 'rotina-semanal' | 'habitos'>('checklist');
   const [goalsViewMode, setGoalsViewMode] = useState<'areas' | 'all' | 'leitura' | 'timeline'>('areas');
@@ -657,7 +465,6 @@ export default function App() {
   const TAB_ORDER: Record<string, number> = {
     calendario: 0,
     dashboard: 1,
-    agentes: 1.5,
     checklist: 2,
     projetos: 2.5,
     notas: 3,
@@ -2163,10 +1970,85 @@ export default function App() {
     return () => clearInterval(heartbeatInterval);
   }, [userEmail, syncKey]);
 
+  // --- Native live timer events (quick timer, scheduled alert and Pomodoro) ---
+  const applyLiveTimerEvent = (event: LiveTimerEvent) => {
+    if (!event || !event.id || !event.type) return;
+    setReminders(prev => prev.map(r => {
+      if (r.id !== event.id) return r;
+      switch (event.type) {
+        case 'finished':
+          if (r.status !== 'active') return r;
+          return {
+            ...r,
+            status: 'triggered' as const,
+            triggeredAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+          };
+        case 'complete':
+          return { ...r, status: 'completed' as const, paused: false };
+        case 'phase':
+          if (r.mode !== 'pomodoro' || r.status !== 'active') return r;
+          return {
+            ...r,
+            pomodoroCurrentPhase: event.phase === 'break' ? 'break' as const : 'focus' as const,
+            pomodoroCurrentCycle: event.cycle || r.pomodoroCurrentCycle || 1,
+            pomodoroPhaseEndTimestamp: event.phaseEndAt || r.pomodoroPhaseEndTimestamp,
+            targetTimestamp: event.targetAt || r.targetTimestamp,
+            pomodoroPhasePlan: undefined
+          };
+        case 'pause':
+          if (r.status !== 'active') return r;
+          return {
+            ...r,
+            paused: true,
+            remainingSecondsWhenPaused: Math.max(0, Math.ceil((event.remainingMs || 0) / 1000)),
+            pomodoroPhaseRemainingSeconds: event.phaseRemainingMs !== undefined
+              ? Math.max(0, Math.ceil((event.phaseRemainingMs || 0) / 1000))
+              : r.pomodoroPhaseRemainingSeconds
+          };
+        case 'resume':
+          if (r.status !== 'active') return r;
+          return {
+            ...r,
+            paused: false,
+            targetTimestamp: event.targetAt || r.targetTimestamp,
+            pomodoroPhaseEndTimestamp: event.phaseEndAt || r.pomodoroPhaseEndTimestamp,
+            remainingSecondsWhenPaused: undefined,
+            pomodoroPhaseRemainingSeconds: undefined,
+            pomodoroPhasePlan: undefined
+          };
+        case 'add5':
+          if (r.status !== 'active') return r;
+          if (r.paused) {
+            return {
+              ...r,
+              remainingSecondsWhenPaused: (r.remainingSecondsWhenPaused || 0) + 300,
+              pomodoroPhaseRemainingSeconds: r.pomodoroPhaseRemainingSeconds !== undefined
+                ? r.pomodoroPhaseRemainingSeconds + 300
+                : r.pomodoroPhaseRemainingSeconds
+            };
+          }
+          return {
+            ...r,
+            targetTimestamp: event.targetAt || r.targetTimestamp,
+            pomodoroPhaseEndTimestamp: event.phaseEndAt || r.pomodoroPhaseEndTimestamp,
+            pomodoroPhasePlan: undefined
+          };
+        default:
+          return r;
+      }
+    }));
+  };
+
   // --- Native Android notification navigation & automatic APK update checks ---
   useEffect(() => {
     initAutoUpdater();
     attachNativeNotificationNavigation().catch(() => {});
+    if (isNativePlatform()) {
+      attachLiveTimerListener(applyLiveTimerEvent).catch(() => {});
+      consumePendingLiveTimerActions()
+        .then((events) => events.forEach(applyLiveTimerEvent))
+        .catch(() => {});
+    }
 
     // Ask for notification permission once on first native launch so scheduled alarms can fire.
     if (isNativePlatform()) {
@@ -4741,18 +4623,6 @@ export default function App() {
             setThemeMode={setThemeMode}
           />
         );
-      case 'agentes':
-        return (
-          <AgentesView
-            autoPrompts={autoPrompts}
-            setAutoPrompts={setAutoPrompts}
-            conversations={agentConversations}
-            setConversations={setAgentConversations}
-            onExecutePromptNow={executeAutomatedPrompt}
-            selectedConversationId={selectedAgentConvId}
-            setSelectedConversationId={setSelectedAgentConvId}
-          />
-        );
       default:
         return <div className="text-white text-center py-12">Tab não encontrada.</div>;
     }
@@ -4799,7 +4669,7 @@ export default function App() {
         loadingScreenHorizontalImage={loadingScreenHorizontalImage}
         syncStatus={syncStatus}
         isUnlockFlow={isUnlockLoading}
-        minDurationMs={1400}
+        minDurationMs={isNativePlatform() ? 950 : 1400}
         onComplete={() => {
           setIsSyncLoading(false);
           setIsUnlockLoading(false);
@@ -4848,16 +4718,6 @@ export default function App() {
 
   return (
     <div id="main-app-container" className={`flex flex-col lg:flex-row min-h-screen font-sans transition-colors duration-500 ${themeMode === 'light' ? 'bg-[#f8f8f6] text-zinc-800' : 'bg-[#040405] text-zinc-300'}`}>
-      {/* Dynamic Notch (Entalhe) for Agent prompt notifications & system alerts */}
-      <DynamicNotch
-        currentNotification={currentNotchNotification}
-        onDismiss={() => setCurrentNotchNotification(null)}
-        onOpenConversation={(id) => {
-          if (id) setSelectedAgentConvId(id);
-          setActiveTab('agentes');
-        }}
-      />
-
       {/* PWA Offline / Reconnected Banner */}
       <OfflineNotificationBanner />
       

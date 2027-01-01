@@ -66,6 +66,14 @@ Cada alarme tem `id` estável, `fireAt` em UTC, `kind`, `url`, `tag` e `recurren
 - Toque na notificação → `localNotificationActionPerformed` → evento `planner:navigate` → o app abre a aba/rota correspondente (e abre a revisão semanal/mensal quando aplicável).
 - No Android, os verificadores em primeiro plano em JavaScript (`App.tsx`, `ChecklistView.tsx`, `RemindersView.tsx`) são desativados para evitar notificações duplicadas.
 
+## Timers em tempo real (Android)
+
+- `src/lib/liveTimerNotifications.ts` converte os lembretes ativos (`timer`, `cronometer`/agendado e `pomodoro`) em especificações para o plugin `LiveTimer`.
+- `TimerForegroundService.java` mantém uma notificação em primeiro plano atualizada a cada segundo com cronômetro nativo, progresso, fase/ciclo do Pomodoro e ações **Pausar/Continuar**, **+5 min** e **Concluir/Cancelar**.
+- Ao concluir o tempo (e nas trocas de fase do Pomodoro), o serviço vibra, publica uma notificação de alerta de alta prioridade e enfileira um evento para o JavaScript; o app aplica o evento mesmo que tenha sido fechado nesse intervalo.
+- O agendador Capacitor continua cuidando dos demais alarmes (tarefas, rotina, notas, agenda, Meu Dia e revisões). Quando o serviço de timers está disponível, os alarmes duplicados de timers/Pomodoro são filtrados.
+- O serviço usa `FOREGROUND_SERVICE_SPECIAL_USE`, agenda um `AlarmManager` exato para acordar no fim do tempo e se restaura após `START_STICKY`.
+
 ## Atualização automática (Android)
 
 - Workflow `.github/workflows/android.yml` compila `assembleRelease` com assinatura fixa e publica a release contínua `android-latest` contendo:

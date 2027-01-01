@@ -2,6 +2,18 @@
 
 Todas as mudanças relevantes deste projeto são registradas aqui.
 
+## [Não lançado] — 2027-01-01
+
+### Timers em tempo real no APK, instalação inteligente e limpeza de UI
+
+- **Notificações em tempo real de timers no APK**: novo serviço em primeiro plano (`TimerForegroundService` + plugin `LiveTimer`) mantém uma notificação contínua atualizada a cada segundo para **timer rápido**, **agendado** e **Pomodoro**, com cronômetro nativo, barra de progresso, fase/ciclo do Pomodoro e botões **Pausar/Continuar**, **+5 min** e **Concluir/Cancelar** direto na notificação. O tempo é acompanhado com o app aberto, em segundo plano ou fechado.
+- **Vibração ao concluir**: o APK vibra ao terminar o tempo e nas trocas de fase do Pomodoro (com notificação de alerta de alta prioridade). Alarmes exatos (`AlarmManager`) acordam o aparelho no horário mesmo em Doze, e o estado volta para o app por eventos (inclusive ações feitas com o app fechado).
+- **Instalar aplicativo**: no site, em celulares o botão "Instalar Aplicativo" redireciona para o APK mais recente publicado no GitHub (`android-latest`); no PC continua abrindo a instalação PWA. No APK o cartão de instalação é oculto.
+- **Barra superior do APK**: as opções de **tela cheia** e **modo claro/escuro** são ocultadas da barra superior, do menu lateral e do drawer no APK e ficam somente em **Configurações → Exibição**, que ganhou um controle manual de **Modo Tela Cheia** para Android.
+- **Carregamento inicial mais suave no APK**: a tela de carregamento usa progresso suave por `requestAnimationFrame` com easing, imagem decodificada antes de aparecer, saída sem blur/escala e sem efeitos pesados no WebView; o WebView inicia com fundo `#040405` para eliminar o flash branco.
+- **Aba "Agentes & IA" removida** do site e do app (menus, roteamento, entalhe de prompts automáticos e verificação em segundo plano).
+- **Workflow**: a branch atual também publica a release contínua `android-latest` para gerar/atualizar o APK.
+
 ## [Não lançado] — 2026-12-31
 
 ### Workflow, mídia, bundle e governança

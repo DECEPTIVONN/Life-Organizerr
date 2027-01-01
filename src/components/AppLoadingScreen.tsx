@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
-import { Cloud, CheckCircle2, RefreshCw, AlertCircle } from 'lucide-react';
+import { Cloud, CheckCircle2, AlertCircle } from 'lucide-react';
 import defaultLoadingHorizontal from '../assets/images/1271888.jpg';
 import defaultLoadingVertical from '../assets/images/classical_light_engraving_1784335041654.jpg';
 
@@ -15,6 +15,16 @@ interface AppLoadingScreenProps {
   minDurationMs?: number;
 }
 
+function isNativeRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const cap = (window as any).Capacitor;
+    return Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+  } catch {
+    return false;
+  }
+}
+
 export default function AppLoadingScreen({
   loadingScreenVerticalImage,
   loadingScreenHorizontalImage,
@@ -24,10 +34,15 @@ export default function AppLoadingScreen({
   minDurationMs = 1400,
 }: AppLoadingScreenProps) {
   const [progress, setProgress] = useState(0);
+  const [bgLoaded, setBgLoaded] = useState(false);
+  const [isNative] = useState<boolean>(() => isNativeRuntime());
   const [isPortrait, setIsPortrait] = useState(() => {
     if (typeof window === 'undefined') return false;
     return window.innerHeight > window.innerWidth;
   });
+
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   // Track orientation changes in real time
   useEffect(() => {
@@ -43,52 +58,69 @@ export default function AppLoadingScreen({
     };
   }, []);
 
-  // Smooth progress animation & sync countdown
+  // Smooth eased progress driven by requestAnimationFrame (native uses the same
+  // GPU-friendly pipeline, without timers re-rendering at fixed 50 ms steps).
   useEffect(() => {
-    const startTime = Date.now();
-    const intervalTime = 50;
-    const totalSteps = Math.max(10, Math.floor(minDurationMs / intervalTime));
-    let currentStep = 0;
+    const duration = Math.max(350, minDurationMs);
+    const start = performance.now();
+    let raf = 0;
+    let lastPct = -1;
+    let finished = false;
 
-    const timer = setInterval(() => {
-      currentStep++;
-      const rawProgress = Math.min(100, Math.round((currentStep / totalSteps) * 100));
-      setProgress(rawProgress);
-
-      if (rawProgress >= 100) {
-        clearInterval(timer);
-        const elapsed = Date.now() - startTime;
-        const remaining = Math.max(40, minDurationMs - elapsed);
-        setTimeout(() => {
-          onComplete();
-        }, remaining);
+    const tick = (now: number) => {
+      const linear = Math.min(1, Math.max(0, (now - start) / duration));
+      const eased = 1 - Math.pow(1 - linear, 3);
+      const pct = Math.round(eased * 100);
+      if (pct !== lastPct) {
+        lastPct = pct;
+        setProgress(pct);
       }
-    }, intervalTime);
+      if (linear >= 1) {
+        if (!finished) {
+          finished = true;
+          window.setTimeout(() => onCompleteRef.current(), 60);
+        }
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
 
-    return () => clearInterval(timer);
-  }, [minDurationMs, onComplete]);
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [minDurationMs]);
 
   // Determine active background image based on format/orientation
   const activeBgImage = isPortrait
     ? (loadingScreenVerticalImage || loadingScreenHorizontalImage || defaultLoadingVertical)
     : (loadingScreenHorizontalImage || loadingScreenVerticalImage || defaultLoadingHorizontal);
 
+  const exitAnimation = isNative
+    ? { opacity: 0 }
+    : { opacity: 0, scale: 0.99, filter: 'blur(6px)' };
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 0.99, filter: 'blur(6px)' }}
-      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      exit={exitAnimation}
+      transition={{ duration: isNative ? 0.18 : 0.3, ease: [0.16, 1, 0.3, 1] }}
       className="fixed inset-0 z-[10000] flex flex-col justify-end select-none overflow-hidden bg-[#040405] text-zinc-300 font-sans"
+      style={{ willChange: 'opacity' }}
     >
-      {/* Fullscreen Background Image */}
+      {/* Fullscreen Background Image (decoded first, then fades in smoothly) */}
       {activeBgImage ? (
-        <div
-          className="absolute inset-0 bg-cover bg-center transition-all duration-700 ease-out"
+        <img
+          key={activeBgImage}
+          src={activeBgImage}
+          alt=""
+          draggable={false}
+          decoding="async"
+          onLoad={() => setBgLoaded(true)}
+          onError={() => setBgLoaded(true)}
+          className="absolute inset-0 w-full h-full object-cover"
           style={{
-            backgroundImage: `url("${activeBgImage}")`,
-            backgroundPosition: 'center center',
-            backgroundSize: 'cover',
+            opacity: bgLoaded ? 1 : 0,
+            transition: isNative ? 'opacity 220ms ease-out' : 'opacity 480ms ease-out',
           }}
         />
       ) : (
@@ -123,28 +155,30 @@ export default function AppLoadingScreen({
             )}
           </span>
 
-          <span 
-            className="font-bold font-mono bg-black/60 px-2.5 py-1 rounded-md border border-white/10 backdrop-blur-sm shadow-sm"
+          <span
+            className={`font-bold font-mono bg-black/60 px-2.5 py-1 rounded-md border border-white/10 shadow-sm ${isNative ? '' : 'backdrop-blur-sm'}`}
             style={{ color: 'var(--color-orange-400, #fb923c)' }}
           >
             {progress}%
           </span>
         </div>
 
-        {/* Progress Track (Ponta a ponta de ponta horizontal completa no Desktop) */}
-        <div className="h-1.5 md:h-2 w-full bg-black/80 backdrop-blur-md overflow-hidden border-y border-white/10 md:border-x-0 shadow-lg shadow-black/60 px-0">
-          <motion.div
-            className="h-full relative"
-            style={{ 
-              width: `${progress}%`,
+        {/* Progress Track (Ponta a ponta horizontal completa no Desktop) */}
+        <div className="h-1.5 md:h-2 w-full bg-black/80 overflow-hidden border-y border-white/10 shadow-lg shadow-black/60 px-0">
+          <div
+            className="h-full relative will-change-transform"
+            style={{
+              transform: `scaleX(${Math.max(0, Math.min(1, progress / 100))})`,
+              transformOrigin: 'left center',
               background: 'linear-gradient(90deg, var(--color-orange-600, #ea580c) 0%, var(--color-orange-400, #fb923c) 50%, var(--color-orange-500, #f97316) 100%)',
-              boxShadow: '0 0 16px var(--accent-glow, rgba(249, 115, 22, 0.6))'
+              boxShadow: isNative ? undefined : '0 0 16px var(--accent-glow, rgba(249, 115, 22, 0.6))',
             }}
-            transition={{ ease: 'easeOut', duration: 0.08 }}
           >
-            {/* Shimmer light effect */}
-            <div className="absolute inset-0 bg-white/25 animate-pulse" />
-          </motion.div>
+            {/* Shimmer light effect (disabled on the APK to keep the animation smooth) */}
+            {!isNative && (
+              <div className="absolute inset-0 bg-white/25 animate-pulse" />
+            )}
+          </div>
         </div>
       </div>
     </motion.div>

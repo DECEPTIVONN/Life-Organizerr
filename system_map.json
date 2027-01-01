@@ -1,7 +1,7 @@
 {
   "project": "Life Organizer",
   "version": "1.1.0",
-  "updatedAt": "2026-12-31",
+  "updatedAt": "2027-01-01",
   "targets": {
     "web": {
       "entry": "index.html",
@@ -34,6 +34,12 @@
             "getDownloadStatus",
             "installApk"
           ]
+        },
+        {
+          "name": "LiveTimer",
+          "class": "android/app/src/main/java/com/plannerextraordinario/app/LiveTimerPlugin.java",
+          "methods": ["syncTimers", "consumePendingActions"],
+          "service": "android/app/src/main/java/com/plannerextraordinario/app/TimerForegroundService.java"
         }
       ],
       "capacitorPlugins": [
@@ -46,6 +52,8 @@
         "POST_NOTIFICATIONS",
         "RECEIVE_BOOT_COMPLETED",
         "WAKE_LOCK",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_SPECIAL_USE",
         "SCHEDULE_EXACT_ALARM",
         "REQUEST_INSTALL_PACKAGES"
       ],
@@ -62,7 +70,8 @@
     "src/App.tsx": "Estado global, sincronização, navegação, agendamento de alarmes (efeito principal) e integração de notificações nativas e atualizações",
     "src/lib/alarmBuilder.ts": "Fonte única de alarmes: reminders, dailyTasks, routine, gridRoutine, notes, calendarNotes, dailySpace, weekly/monthly review. Exporta computeNextFireAt, computeNextWorkdayFireAt, computeNextMonthlyOccurrence",
     "src/lib/nativeNotifications.ts": "Agendador nativo via @capacitor/local-notifications (canais, recorrências, boot restore, navegação por toque, testes)",
-    "src/lib/notificationHelper.ts": "Camada unificada: web usa Service Worker + Web Push; Android usa nativeNotifications",
+    "src/lib/notificationHelper.ts": "Camada unificada: web usa Service Worker + Web Push; Android usa nativeNotifications + liveTimerNotifications",
+    "src/lib/liveTimerNotifications.ts": "Ponte JS do serviço nativo de timers em tempo real (timer, agendado, pomodoro): envia especificações e recebe eventos de pausa/retomada/fase/conclusão",
     "src/lib/alarmSync.ts": "Web Push: assinatura VAPID, sincronização com /api/push, diagnóstico",
     "src/lib/appUpdater.ts": "Atualização automática Android: consulta release android-latest no GitHub, download via DownloadManager, instalação via FileProvider",
     "src/components/NotificationSettings.tsx": "UI de notificações (web e nativa Android)",
@@ -86,7 +95,7 @@
       "recurrence": "JSON string? ({freq: daily|weekly|workdays|monthly|monthly-review, time, byDay?, dayOfMonth?, timingType?})"
     },
     "webConsumer": "notificationHelper#syncAlarmsToServiceWorker -> alarmSync#debouncedSyncAlarms -> /api/push/sync-alarms",
-    "nativeConsumer": "notificationHelper#syncAlarmsToServiceWorker -> nativeNotifications#scheduleNativeAlarms -> AlarmManager"
+    "nativeConsumer": "notificationHelper#syncAlarmsToServiceWorker -> liveTimerNotifications#syncNativeLiveTimers -> TimerForegroundService (live timers) + nativeNotifications#scheduleNativeAlarms -> AlarmManager (demais alarmes)"
   },
   "updatePipeline": {
     "workflow": ".github/workflows/android.yml",

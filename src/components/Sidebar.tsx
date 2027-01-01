@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { sendSystemNotification } from '../lib/notificationHelper';
+import { sendSystemNotification, isNativePlatform } from '../lib/notificationHelper';
 import { isNativeAndroid } from '../lib/nativeNotifications';
 import { getNativeFullscreenState, toggleNativeFullscreen } from '../lib/nativeFullscreen';
 import { 
@@ -45,7 +45,6 @@ import {
   Timer,
   LogOut,
   FolderKanban,
-  Bot,
   Sun,
   Moon
 } from 'lucide-react';
@@ -117,6 +116,7 @@ function Sidebar({
   
   // Animation/HUD state
   const [isHovered, setIsHovered] = useState(false);
+  const nativeAndroid = isNativeAndroid();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -206,16 +206,19 @@ function Sidebar({
       pomodoroPhaseEndTimestamp: phaseEndTs
     };
 
-    // Immediate System Notification on Creation
-    const modeLabel = quickModalType === 'pomodoro'
-      ? 'Sessão Pomodoro Iniciada'
-      : quickModalType === 'timer'
-      ? '⏱️ Timer Iniciado'
-      : '⏰ Alerta de Cronômetro Ativo';
-    sendSystemNotification(`${modeLabel}: ${newReminder.title}`, {
-      body: `Contagem ativa! (${quickHours > 0 ? `${quickHours}h ` : ''}${quickMinutes}min). Notificação agendada para as ${formattedTarget}.`,
-      tag: `quick-reminder-${newReminder.id}`
-    });
+    // Immediate System Notification on Creation (web/PWA). On Android the live
+    // foreground service notification takes over as soon as the reminder syncs.
+    if (!isNativePlatform()) {
+      const modeLabel = quickModalType === 'pomodoro'
+        ? 'Sessão Pomodoro Iniciada'
+        : quickModalType === 'timer'
+        ? '⏱️ Timer Iniciado'
+        : '⏰ Alerta de Cronômetro Ativo';
+      sendSystemNotification(`${modeLabel}: ${newReminder.title}`, {
+        body: `Contagem ativa! (${quickHours > 0 ? `${quickHours}h ` : ''}${quickMinutes}min). Notificação agendada para as ${formattedTarget}.`,
+        tag: `quick-reminder-${newReminder.id}`
+      });
+    }
 
     if (onAddReminder) {
       onAddReminder(newReminder);
@@ -553,7 +556,6 @@ function Sidebar({
     { id: 'calendario', label: 'Agenda', desc: 'Diário & Fé', icon: Calendar },
     { id: 'resumo', label: 'Vida em resumo', desc: 'Painel holístico', icon: Compass },
     { id: 'projetos', label: 'Projetos', desc: 'Quadros Kanban & Hub', icon: FolderKanban },
-    { id: 'agentes', label: 'Agentes & IA', desc: 'Prompts automáticos e chat', icon: Bot },
     { id: 'metas', label: 'Metas', desc: 'Evolução pessoal', icon: Target },
     { id: 'financas', label: 'Finanças', desc: 'Gestão de capital', icon: DollarSign },
     { id: 'anuais', label: 'Anuais', desc: 'Pastas, diários & livros', icon: Layers },
@@ -592,16 +594,6 @@ function Sidebar({
       icon: FolderKanban,
       action: () => {
         setActiveTab('projetos');
-        setMobileMenuOpen(false);
-      }
-    },
-    {
-      id: 'agentes',
-      label: 'Agentes & IA',
-      desc: 'Prompts automáticos e chat',
-      icon: Bot,
-      action: () => {
-        setActiveTab('agentes');
         setMobileMenuOpen(false);
       }
     },
@@ -870,8 +862,8 @@ function Sidebar({
 
           {/* Right Side: Icons aligned to the right */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Quick Theme Toggle (Light vs Dark) */}
-            {onToggleThemeMode && (
+            {/* Quick Theme Toggle (Light vs Dark) - hidden on APK (lives in Settings) */}
+            {onToggleThemeMode && !nativeAndroid && (
               <button 
                 onClick={onToggleThemeMode}
                 className="p-2 bg-zinc-900/40 text-zinc-400 hover:text-orange-500 rounded-xl border border-zinc-800/80 transition-all active:scale-95 flex items-center justify-center cursor-pointer"
@@ -894,14 +886,16 @@ function Sidebar({
               <Search className="h-4.5 w-4.5" />
             </button>
 
-            {/* Mobile Fullscreen Toggle Button */}
-            <button 
-              onClick={toggleFullscreen}
-              className="p-2 bg-zinc-900/40 text-zinc-400 hover:text-white rounded-xl border border-zinc-800/80 transition-all active:scale-95 flex items-center justify-center cursor-pointer"
-              title="Modo Tela Cheia"
-            >
-              {isFullscreen ? <Minimize className="h-4.5 w-4.5 text-orange-500" /> : <Maximize className="h-4.5 w-4.5" />}
-            </button>
+            {/* Mobile Fullscreen Toggle Button - hidden on APK (lives in Settings) */}
+            {!nativeAndroid && (
+              <button 
+                onClick={toggleFullscreen}
+                className="p-2 bg-zinc-900/40 text-zinc-400 hover:text-white rounded-xl border border-zinc-800/80 transition-all active:scale-95 flex items-center justify-center cursor-pointer"
+                title="Modo Tela Cheia"
+              >
+                {isFullscreen ? <Minimize className="h-4.5 w-4.5 text-orange-500" /> : <Maximize className="h-4.5 w-4.5" />}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1008,7 +1002,8 @@ function Sidebar({
                   );
                 })}
 
-                {/* Extra Utility options for mobile PWA & Fullscreen */}
+                {/* Extra Utility options for mobile PWA & Fullscreen - hidden on APK */}
+                {!nativeAndroid && (
                 <div className="pt-2 border-t border-zinc-900/60 mt-2 space-y-1">
                   <button
                     onClick={() => {
@@ -1028,6 +1023,7 @@ function Sidebar({
                     </div>
                   </button>
                 </div>
+                )}
               </nav>
 
               {/* Footer */}
@@ -2181,8 +2177,9 @@ function Sidebar({
 
         {/* Utilities: Language Selector & Config Footer - centered and aligned */}
         <div className="p-3 border-t border-zinc-900/60 bg-[#050507]/60 flex flex-col items-center gap-1.5 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]">
-          {/* Fullscreen & Install App triggers inside Desktop Sidebar */}
+          {/* Fullscreen & Install App triggers inside Desktop Sidebar - hidden on APK */}
           <div className={`w-full flex flex-col gap-1 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${isExpanded ? 'px-1' : 'items-center px-0'}`}>
+            {!nativeAndroid && (
             <button
               onClick={toggleFullscreen}
               className={`flex items-center rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-900/40 border border-transparent transition-all group duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] w-full cursor-pointer ${
@@ -2199,6 +2196,7 @@ function Sidebar({
                 {isFullscreen ? 'Sair de Tela' : 'Tela Cheia'}
               </span>
             </button>
+            )}
 
             {appLockEnabled && onLockApp && (
               <button

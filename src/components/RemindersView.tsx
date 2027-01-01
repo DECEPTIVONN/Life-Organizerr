@@ -31,6 +31,7 @@ import {
 import { QuickReminder } from '../types';
 import { PomodoroIcon } from './icons/PomodoroIcon';
 import { sendSystemNotification, requestNotificationPermission, isNativePlatform } from '../lib/notificationHelper';
+import { isLiveTimerServiceActive } from '../lib/liveTimerNotifications';
 
 export const getCategoryIcon = (cat?: string) => {
   switch (cat) {
@@ -179,11 +180,15 @@ export default function RemindersView({
       const now = Date.now();
       const todayStr = new Date().toISOString().split('T')[0];
       const currentHHMM = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      // On the Android APK the native foreground service owns countdowns, phase
+      // transitions and completion for these modes (live notifications + vibration).
+      const nativeLiveTimers = isNativePlatform() && isLiveTimerServiceActive();
 
       setReminders(prevReminders => {
         let hasChanges = false;
         const updated = prevReminders.map(r => {
           if (r.status !== 'active' || r.paused) return r;
+          if (nativeLiveTimers) return r;
 
           // Check timer, pomodoro or cronometer mode completion via targetTimestamp
           if ((r.mode === 'timer' || r.mode === 'cronometer' || r.mode === 'pomodoro') && r.targetTimestamp) {
@@ -386,12 +391,16 @@ export default function RemindersView({
       ? '⏰ Alerta Agendado'
       : '🔔 Lembrete Criado';
     const formattedTarget = targetTs ? new Date(targetTs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : scheduledTime || 'Ativo';
-    sendSystemNotification(`${modeLabel}: ${title.trim()}`, {
-      body: (mode === 'timer' || mode === 'pomodoro')
-        ? `Contagem regressiva iniciada. Notificação agendada para as ${formattedTarget}.`
-        : `Lembrete/alerta ativo em segundo plano (${formattedTarget}).`,
-      tag: `new-reminder-${newReminder.id}`
-    });
+    // On Android the live foreground service posts the ongoing notification as
+    // soon as the reminder is synced, so the legacy start notification is skipped.
+    if (!isNativePlatform()) {
+      sendSystemNotification(`${modeLabel}: ${title.trim()}`, {
+        body: (mode === 'timer' || mode === 'pomodoro')
+          ? `Contagem regressiva iniciada. Notificação agendada para as ${formattedTarget}.`
+          : `Lembrete/alerta ativo em segundo plano (${formattedTarget}).`,
+        tag: `new-reminder-${newReminder.id}`
+      });
+    }
 
     // Reset form
     setTitle('');

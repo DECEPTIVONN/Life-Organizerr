@@ -4,7 +4,7 @@ import { requestNotificationPermission, sendSystemNotification } from '../lib/no
 import { NotificationSettings } from './NotificationSettings';
 import { AppUpdateCard } from './AppUpdateCard';
 import { isNativeAndroid } from '../lib/nativeNotifications';
-import { setNativeAutoFullscreen } from '../lib/nativeFullscreen';
+import { setNativeAutoFullscreen, getNativeFullscreenState, toggleNativeFullscreen } from '../lib/nativeFullscreen';
 import { shareBackupNative } from '../lib/backup';
 import { 
   User, 
@@ -94,6 +94,16 @@ import {
 } from '../lib/devices';
 
 export type { ConnectedDevice };
+
+const LATEST_GITHUB_APK_URL = 'https://github.com/DECEPTIVONN/Life-Organizerr/releases/download/android-latest/planner-latest.apk';
+
+function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Windows Phone|Opera Mini|IEMobile|Mobile/i.test(ua)) return true;
+  // iPadOS 13+ reports as Macintosh but has touch support.
+  return /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+}
 
 interface SettingsViewProps {
   userName: string;
@@ -479,9 +489,22 @@ export default function SettingsView({
     };
   }, []);
 
-  // Install trigger (PWA)
+  // Install trigger (PWA / GitHub APK on mobile)
   const [pwaPrompt, setPwaPrompt] = useState<any>(null);
   const [pwaInstalled, setPwaInstalled] = useState(false);
+  const nativeAndroid = isNativeAndroid();
+  const nativeApp = nativeAndroid || isNativeApp();
+  const mobileBrowser = !nativeApp && isMobileBrowser();
+  const [isNativeFullscreenActive, setIsNativeFullscreenActive] = useState(false);
+
+  useEffect(() => {
+    if (!nativeAndroid) return;
+    let mounted = true;
+    getNativeFullscreenState().then((state) => {
+      if (mounted && state) setIsNativeFullscreenActive(state.isFullscreen);
+    });
+    return () => { mounted = false; };
+  }, [nativeAndroid]);
 
   // Language state
   const [localSelectedLanguage, setLocalSelectedLanguage] = useState(() => {
@@ -1195,6 +1218,13 @@ export default function SettingsView({
   };
 
   const handleInstallApp = async () => {
+    // Mobile browsers are sent to the latest APK release on GitHub.
+    if (isMobileBrowser()) {
+      window.location.href = LATEST_GITHUB_APK_URL;
+      return;
+    }
+
+    // Desktop keeps the PWA installation flow.
     if (pwaPrompt) {
       pwaPrompt.prompt();
       const { outcome } = await pwaPrompt.userChoice;
@@ -3343,6 +3373,35 @@ export default function SettingsView({
               </p>
             </div>
 
+            {/* Manual Fullscreen toggle (Android APK - replaces the bar shortcut) */}
+            {nativeAndroid && (
+            <div className="p-4 bg-zinc-950 border border-zinc-900 rounded-2xl flex items-center justify-between">
+              <div className="space-y-0.5 flex-1 pr-4">
+                <h4 className="text-xs font-bold text-zinc-200">Modo Tela Cheia</h4>
+                <p className="text-[10px] text-zinc-500 font-mono leading-normal">Ative ou saia da tela cheia imersiva do aplicativo. No APK, esta opção fica somente aqui nas Configurações.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  toggleNativeFullscreen().then((active) => {
+                    if (typeof active === 'boolean') {
+                      setIsNativeFullscreenActive(active);
+                      localStorage.setItem('mbc_fullscreen', active ? 'true' : 'false');
+                    }
+                  });
+                  addXp(10);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-[9px] font-mono font-bold uppercase transition-all ${
+                  isNativeFullscreenActive
+                    ? 'bg-orange-500/15 text-orange-400 border border-orange-500/20'
+                    : 'bg-zinc-900 border border-zinc-800 text-zinc-500'
+                }`}
+              >
+                {isNativeFullscreenActive ? 'Sair da Tela Cheia' : 'Ativar Tela Cheia'}
+              </button>
+            </div>
+            )}
+
             {/* Toggle Fullscreen behavior */}
             <div className="p-4 bg-zinc-950 border border-zinc-900 rounded-2xl flex items-center justify-between">
               <div className="space-y-0.5 flex-1 pr-4">
@@ -4403,24 +4462,26 @@ export default function SettingsView({
               </div>
             </div>
 
-            {/* Install native app */}
+            {/* Install app (hidden in the Android APK; mobile site goes to GitHub APK) */}
+            {!nativeApp && (
             <div className="p-4 bg-zinc-950 border border-zinc-900 rounded-2xl flex items-center justify-between gap-3">
               <div className="w-10 h-10 rounded-xl border border-orange-500/30 bg-black overflow-hidden flex-shrink-0 flex items-center justify-center p-0.5 shadow-[0_0_12px_rgba(249,115,22,0.2)]">
                 <img src="/icon-192.png" alt="L Logo" className="w-full h-full object-contain rounded-lg" referrerPolicy="no-referrer" />
               </div>
               <div className="space-y-0.5 flex-1 pr-2">
-                <h4 className="text-xs font-bold text-zinc-200">Instalar Aplicativo (PWA)</h4>
-                <p className="text-[10px] text-zinc-500 font-mono leading-normal">Adicione à tela inicial com o ícone oficial estilizado.</p>
+                <h4 className="text-xs font-bold text-zinc-200">{mobileBrowser ? 'Instalar Aplicativo' : 'Instalar Aplicativo (PWA)'}</h4>
+                <p className="text-[10px] text-zinc-500 font-mono leading-normal">{mobileBrowser ? 'Baixe a versão mais recente do aplicativo no GitHub.' : 'Adicione à tela inicial com o ícone oficial estilizado.'}</p>
               </div>
               <button
                 type="button"
                 onClick={handleInstallApp}
-                disabled={pwaInstalled}
+                disabled={pwaInstalled && !mobileBrowser}
                 className="px-3.5 py-1.5 bg-orange-500 hover:bg-orange-600 text-white font-bold text-[9px] rounded-lg tracking-wider disabled:opacity-40 uppercase transition-all"
               >
-                {pwaInstalled ? 'Instalado ✓' : 'Instalar'}
+                {pwaInstalled ? 'Instalado ✓' : (mobileBrowser ? 'Baixar' : 'Instalar')}
               </button>
             </div>
+            )}
 
             {/* Language Selector */}
             <div className="p-4 bg-zinc-950 border border-zinc-900 rounded-2xl flex items-center justify-between">

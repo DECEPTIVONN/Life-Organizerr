@@ -4,6 +4,8 @@ Planejador de vida completo com gamificação, dashboard, finanças, rotina, che
 
 O projeto roda como **PWA/web** e como **aplicativo Android nativo (APK)** construído automaticamente pelo GitHub Actions.
 
+> No site, em celulares o botão **Instalar Aplicativo** leva à versão mais recente do APK no GitHub; no PC ele mantém a instalação PWA. Dentro do APK esse botão não aparece.
+
 ---
 
 ## Download do APK
@@ -22,14 +24,14 @@ Cada push na `main`, tag `v*` ou execução manual gera um novo APK assinado e a
 | Recurso | Web/PWA | APK Android |
 | --- | --- | --- |
 | Lembretes de tarefas, rotina, notas, agenda, Meu Dia e revisões | Depende do navegador aberto ou de Web Push no servidor | **Alarmes nativos agendados no Android** (`AlarmManager`), funcionam com o app fechado/em segundo plano |
-| Timers e Pomodoro em segundo plano | Só com a aba/SW vivos ou push do servidor | **Notificações nativas** com som, vibração e ação ao toque |
+| Timers e Pomodoro em segundo plano | Só com a aba/SW vivos ou push do servidor | **Notificação em tempo real** (serviço em primeiro plano) atualizada a cada segundo com cronômetro, progresso e controles **Pausar/Continuar**, **+5 min** e **Concluir/Cancelar**, e **vibração** ao concluir |
 | Após reiniciar o celular | Perdido | **Alarmes restaurados automaticamente** (receiver de boot) |
 | Lista de tarefas/checklist com lembretes | Só em primeiro plano (ou push) | **Lembretes nativos por tarefa** mesmo sem abrir o app |
 | Atualizações | Recarregar a página / deploy web | **Detecção automática de nova versão no GitHub Releases e download do APK** com instalador do Android |
 | Servidor de push dedicado | Necessário para Web Push confiável | **Não precisa**: o agendamento é local no aparelho |
 | Abertura pela notificação | Depende de Service Worker | **Abre o app direto na aba correspondente** (Checklist, Rotina, Lembretes, Notas, Agenda, Revisões) |
 | Ações na notificação | Não | **Concluir tarefa** e **Adiar 10 min** direto na notificação (lembretes, timers e Pomodoro também adiam 10 min) |
-| Ciclos de Pomodoro | Só com o app aberto | **Todos os ciclos de foco/pausa agendados no Android** ao iniciar a sessão |
+| Ciclos de Pomodoro | Só com o app aberto | **Todos os ciclos de foco/pausa acompanhados em tempo real no Android** (notificação viva com fase, ciclo e tempo restante) |
 | Backup dos dados | Exportação pelo navegador | **Exportação pelo menu de compartilhar/salvar do Android** e restauração por arquivo JSON |
 | Permissões e bateria | Manual | **Assistente ao retomar o app** com atalhos para notificações, alarmes exatos e otimização de bateria |
 
@@ -39,7 +41,8 @@ Cada push na `main`, tag `v*` ou execução manual gera um novo APK assinado e a
 - `SCHEDULE_EXACT_ALARM` — alarmes no horário exato (Android 12+; o app solicita a permissão com um botão nas configurações de notificações).
 - `RECEIVE_BOOT_COMPLETED` — restaurar alarmes após reiniciar o aparelho.
 - `WAKE_LOCK` — acordar o aparelho para disparar o alarme.
-- `VIBRATE` — vibração das notificações.
+- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` — manter a notificação em tempo real de timers, alertas agendados e Pomodoro em andamento.
+- `VIBRATE` — vibração das notificações e ao concluir um tempo.
 - `REQUEST_INSTALL_PACKAGES` — instalar atualizações do próprio APK.
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` — atalho para isentar o Planner da economia de bateria.
 - `ACCESS_NETWORK_STATE` — apoiar o download de atualizações com controle de rede.

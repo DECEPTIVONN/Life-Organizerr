@@ -10,6 +10,18 @@ import {
   scheduleNativeAlarms,
   getSnoozedAlarms
 } from './nativeNotifications';
+import { buildLiveTimerSpecs, syncNativeLiveTimers } from './liveTimerNotifications';
+
+function isLiveTimerHandledAlarm(alarm: { id: string; kind: string; tag?: string }, liveIds: Set<string>): boolean {
+  if (liveIds.size === 0) return false;
+  const rawId = String(alarm.id || '');
+  const baseId = rawId.startsWith('reminder-') ? rawId.slice('reminder-'.length) : rawId;
+  if (liveIds.has(baseId)) return true;
+  for (const liveId of liveIds) {
+    if (baseId === `${liveId}-phase` || baseId.startsWith(`${liveId}-phase-`)) return true;
+  }
+  return false;
+}
 
 export function isNativePlatform(): boolean {
   return nativePlatformCheck();
@@ -156,7 +168,12 @@ export async function syncAlarmsToServiceWorker(payload: {
     try {
       const reviewSettings = getReviewRemindersSettings();
       const snoozed = getSnoozedAlarms();
-      const nativeAlarms = isBgEnabled
+
+      // Android APK: active quick timers, scheduled alerts and Pomodoro sessions
+      // are tracked by a native foreground service with live notifications.
+      const liveTimersAvailable = await syncNativeLiveTimers(payload.reminders, isBgEnabled);
+
+      let nativeAlarms = isBgEnabled
         ? [...buildAllAlarms({
             reminders: payload.reminders,
             dailyTasks: payload.dailyTasks,
@@ -170,6 +187,16 @@ export async function syncAlarmsToServiceWorker(payload: {
             monthlyReview: { ...reviewSettings.monthly, enabled: reviewSettings.monthly.enabled }
           }), ...snoozed]
         : [];
+
+      if (liveTimersAvailable) {
+        // Only the sessions actually owned by the foreground service (max 8,
+        // active timer/cronometer/pomodoro with a valid target) are filtered
+        // out; plain scheduled reminders keep their Capacitor alarms.
+        const liveIds = new Set<string>(buildLiveTimerSpecs(payload.reminders || []).map((spec) => spec.id));
+        // Avoid duplicate notifications: the live foreground service owns
+        // countdown, phase changes and completion alerts for these timers.
+        nativeAlarms = nativeAlarms.filter((alarm) => !isLiveTimerHandledAlarm(alarm, liveIds));
+      }
 
       scheduleNativeAlarms(nativeAlarms)
         .then((ok) => {
