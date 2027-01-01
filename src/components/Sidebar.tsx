@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { sendSystemNotification } from '../lib/notificationHelper';
+import { isNativeAndroid } from '../lib/nativeNotifications';
+import { getNativeFullscreenState, toggleNativeFullscreen } from '../lib/nativeFullscreen';
 import { 
   LayoutDashboard, 
   CheckSquare, 
@@ -332,6 +334,16 @@ function Sidebar({
 
   // Listen to Fullscreen changes and save to localStorage
   useEffect(() => {
+    if (isNativeAndroid()) {
+      getNativeFullscreenState().then((state) => {
+        if (state) {
+          setIsFullscreen(state.isFullscreen);
+          localStorage.setItem('mbc_fullscreen', state.isFullscreen ? 'true' : 'false');
+        }
+      });
+      return;
+    }
+
     const handleFullscreenChange = () => {
       const active = !!document.fullscreenElement;
       setIsFullscreen(active);
@@ -484,6 +496,16 @@ function Sidebar({
   }, []);
 
   const toggleFullscreen = () => {
+    if (isNativeAndroid()) {
+      toggleNativeFullscreen().then((active) => {
+        if (typeof active === 'boolean') {
+          setIsFullscreen(active);
+          localStorage.setItem('mbc_fullscreen', active ? 'true' : 'false');
+        }
+      });
+      return;
+    }
+
     try {
       if (!document.fullscreenElement) {
         const docEl = document.documentElement as any;

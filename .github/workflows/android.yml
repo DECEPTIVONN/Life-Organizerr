@@ -75,7 +75,8 @@ jobs:
           if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
             echo "::warning::VITE_SUPABASE_URL ou VITE_SUPABASE_ANON_KEY nao configurados nos Secrets do repositorio. O APK sera compilado sem credenciais padrao do Supabase (o usuario precisara configurar manualmente em Configuracoes -> Seguranca e Sincronizacao)."
           fi
-          npm run build
+          npm run cap:build
+          rm -rf dist/assets/aistudio dist/assets/tronus_icon.jpg dist/server.cjs dist/server.cjs.map
 
       - name: Sync Capacitor Android project
         run: npx cap sync android

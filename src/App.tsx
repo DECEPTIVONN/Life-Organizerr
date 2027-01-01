@@ -91,6 +91,7 @@ import {
 import { normalizeCardIconName } from './utils/cardIconUtils';
 import { sendSystemNotification, syncAlarmsToServiceWorker, isNativePlatform } from './lib/notificationHelper';
 import { attachNativeNotificationNavigation, requestNativeNotificationPermission, getNativeNotificationStatus, isNativeAndroid } from './lib/nativeNotifications';
+import { setNativeAutoFullscreen } from './lib/nativeFullscreen';
 import { initAutoUpdater } from './lib/appUpdater';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { NativeHealthBanner } from './components/NativeHealthBanner';
@@ -3944,8 +3945,17 @@ export default function App() {
     }
   }, []);
 
-  // --- Auto-fullscreen on first user interaction (mouse or touch) whenever enabled ---
+  // --- Auto-fullscreen: native immersive mode immediately on APK; first interaction on web/PWA ---
   useEffect(() => {
+    if (isNativeAndroid()) {
+      setNativeAutoFullscreen(autoFullscreen).then((active) => {
+        if (typeof active === 'boolean') {
+          localStorage.setItem('mbc_fullscreen', active ? 'true' : 'false');
+        }
+      });
+      return;
+    }
+
     const handleUserInteraction = () => {
       const isAuto = localStorage.getItem('mbc_autoFullscreen') !== 'false';
       const doc = document as any;

@@ -4,6 +4,7 @@ import { requestNotificationPermission, sendSystemNotification } from '../lib/no
 import { NotificationSettings } from './NotificationSettings';
 import { AppUpdateCard } from './AppUpdateCard';
 import { isNativeAndroid } from '../lib/nativeNotifications';
+import { setNativeAutoFullscreen } from '../lib/nativeFullscreen';
 import { shareBackupNative } from '../lib/backup';
 import { 
   User, 
@@ -3202,7 +3203,7 @@ export default function SettingsView({
             <div className="p-4 bg-zinc-950 border border-zinc-900 rounded-2xl flex items-center justify-between">
               <div className="space-y-0.5 flex-1 pr-4">
                 <h4 className="text-xs font-bold text-zinc-200">Tela cheia automática</h4>
-                <p className="text-[10px] text-zinc-500 font-mono leading-normal">Habilitar tela cheia automaticamente nas interações com o Life Organizer.</p>
+                <p className="text-[10px] text-zinc-500 font-mono leading-normal">Habilitar tela cheia automaticamente ao abrir o Life Organizer (no APK, ativa sem precisar tocar na tela).</p>
               </div>
               <button
                 type="button"
@@ -3210,7 +3211,13 @@ export default function SettingsView({
                   const updated = !autoFullscreen;
                   setAutoFullscreen(updated);
                   localStorage.setItem('mbc_autoFullscreen', String(updated));
-                  if (updated && !document.fullscreenElement) {
+                  if (isNativeAndroid()) {
+                    setNativeAutoFullscreen(updated).then((active) => {
+                      if (typeof active === 'boolean') {
+                        localStorage.setItem('mbc_fullscreen', active ? 'true' : 'false');
+                      }
+                    });
+                  } else if (updated && !document.fullscreenElement) {
                     try {
                       const docEl = document.documentElement as any;
                       if (docEl.requestFullscreen) {
