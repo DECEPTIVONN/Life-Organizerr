@@ -2112,15 +2112,28 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
   }) : 'none';
 
   const lastHydratedKeyRef = useRef<string>('');
+  const lastHydratedDateRef = useRef<string>('');
+  const lastHydratedScoreRef = useRef<number>(0);
 
-  // Sync inputs when selectedDateStr changes or when switching activeRecord
+  // Sync inputs when selectedDateStr changes, when switching activeRecord, or when sync delivers a richer record
   useEffect(() => {
     const currentKey = `${selectedDateStr}_${activeRecord ? activeRecord.id : 'empty'}`;
-    if (lastHydratedKeyRef.current === currentKey) {
+    const incomingScore = activeRecord ? scoreCalendarNote(activeRecord) : 0;
+    const isSameDateExternalUpgrade =
+      lastHydratedDateRef.current === selectedDateStr &&
+      incomingScore > lastHydratedScoreRef.current &&
+      !journalText.trim() &&
+      !foodMorning.trim() &&
+      !foodAfternoon.trim() &&
+      !foodNight.trim();
+
+    if (lastHydratedKeyRef.current === currentKey && !isSameDateExternalUpgrade) {
       return;
     }
 
     lastHydratedKeyRef.current = currentKey;
+    lastHydratedDateRef.current = selectedDateStr;
+    lastHydratedScoreRef.current = incomingScore;
 
     if (activeRecord && activeRecord.isDailyRecord) {
       setJournalText(activeRecord.journalText || '');
@@ -2350,14 +2363,15 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
       if (!hasTodayDaily) {
         const existingIdx = updated.findIndex(n => n.date === todayStr && !n.isDailyRecord);
         if (existingIdx !== -1) {
+          const ex = updated[existingIdx];
           updated[existingIdx] = {
-            ...updated[existingIdx],
+            ...ex,
             isDailyRecord: true,
-            journalText: '',
-            gratitudeText: templateGratitude,
-            decreesText: templateDecrees,
-            prayerText: templatePrayer,
-            content: 'Diário & Espiritualidade'
+            journalText: ex.journalText || '',
+            gratitudeText: ex.gratitudeText?.trim() ? ex.gratitudeText : templateGratitude,
+            decreesText: ex.decreesText?.trim() ? ex.decreesText : templateDecrees,
+            prayerText: ex.prayerText?.trim() ? ex.prayerText : templatePrayer,
+            content: ex.content?.trim() ? ex.content : 'Diário & Espiritualidade'
           };
         } else {
           updated.push({
@@ -2379,14 +2393,15 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
       if (!hasTomorrowDaily) {
         const existingIdx = updated.findIndex(n => n.date === tomorrowStr && !n.isDailyRecord);
         if (existingIdx !== -1) {
+          const ex = updated[existingIdx];
           updated[existingIdx] = {
-            ...updated[existingIdx],
+            ...ex,
             isDailyRecord: true,
-            journalText: '',
-            gratitudeText: templateGratitude,
-            decreesText: templateDecrees,
-            prayerText: templatePrayer,
-            content: 'Diário & Espiritualidade'
+            journalText: ex.journalText || '',
+            gratitudeText: ex.gratitudeText?.trim() ? ex.gratitudeText : templateGratitude,
+            decreesText: ex.decreesText?.trim() ? ex.decreesText : templateDecrees,
+            prayerText: ex.prayerText?.trim() ? ex.prayerText : templatePrayer,
+            content: ex.content?.trim() ? ex.content : 'Diário & Espiritualidade'
           };
         } else {
           updated.push({
@@ -2434,14 +2449,15 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
           const existingIdx = prev.findIndex(n => n.date === dateStr);
           if (existingIdx !== -1) {
             const updated = [...prev];
+            const ex = updated[existingIdx];
             updated[existingIdx] = {
-              ...updated[existingIdx],
+              ...ex,
               isDailyRecord: true,
-              journalText: '',
-              gratitudeText: templateGratitude,
-              decreesText: templateDecrees,
-              prayerText: templatePrayer,
-              content: 'Diário & Espiritualidade'
+              journalText: ex.journalText || '',
+              gratitudeText: ex.gratitudeText?.trim() ? ex.gratitudeText : templateGratitude,
+              decreesText: ex.decreesText?.trim() ? ex.decreesText : templateDecrees,
+              prayerText: ex.prayerText?.trim() ? ex.prayerText : templatePrayer,
+              content: ex.content?.trim() ? ex.content : 'Diário & Espiritualidade'
             };
             return updated;
           }
@@ -2472,14 +2488,15 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
       const existingIdx = prev.findIndex(n => n.date === selectedDateStr);
       if (existingIdx !== -1) {
         const updated = [...prev];
+        const ex = updated[existingIdx];
         updated[existingIdx] = {
-          ...updated[existingIdx],
+          ...ex,
           isDailyRecord: true,
-          journalText: '',
-          gratitudeText: templateGratitude,
-          decreesText: templateDecrees,
-          prayerText: templatePrayer,
-          content: 'Diário & Espiritualidade'
+          journalText: ex.journalText || '',
+          gratitudeText: ex.gratitudeText?.trim() ? ex.gratitudeText : templateGratitude,
+          decreesText: ex.decreesText?.trim() ? ex.decreesText : templateDecrees,
+          prayerText: ex.prayerText?.trim() ? ex.prayerText : templatePrayer,
+          content: ex.content?.trim() ? ex.content : 'Diário & Espiritualidade'
         };
         return updated;
       }
@@ -2580,26 +2597,54 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
   // Real-time auto-save for Espaço Diário & Fé in CalendarView (debounced)
   useEffect(() => {
     if (!selectedDateStr) return;
+    // Never auto-save stale form values from a previously selected date before hydration completes.
+    if (lastHydratedDateRef.current !== selectedDateStr) return;
 
     const timer = setTimeout(() => {
+      if (lastHydratedDateRef.current !== selectedDateStr) return;
+
       const finalGratitude = gratitudeText.trim() ? gratitudeText : templateGratitude;
       const finalDecrees = decreesText.trim() ? decreesText : templateDecrees;
       const finalPrayer = prayerText.trim() ? prayerText : templatePrayer;
 
       setNotes(prev => {
         const idx = prev.findIndex(n => n.date === selectedDateStr);
+        const existing = idx !== -1 ? prev[idx] : undefined;
+        const hasAnyUserContent = Boolean(
+          journalText.trim() ||
+          foodMorning.trim() ||
+          foodAfternoon.trim() ||
+          foodNight.trim() ||
+          alterEgoText.trim() ||
+          alterEgoWinner ||
+          waterLiters > 0 ||
+          sleepBedTime.trim() ||
+          sleepWakeTime.trim() ||
+          noteReminderTime.trim() ||
+          dayChecklist.some(t => t.completed)
+        );
+        const hasCustomTemplates =
+          finalGratitude !== DEFAULT_GRATITUDE_TEMPLATE ||
+          finalDecrees !== DEFAULT_DECREES_TEMPLATE ||
+          finalPrayer !== DEFAULT_PRAYER_TEMPLATE;
+
+        // Avoid creating empty stub records merely from browsing a date
+        if (!existing && !hasAnyUserContent && !hasCustomTemplates) {
+          return prev;
+        }
+
         const updatedRecord: CalendarNote = {
-          id: idx !== -1 ? prev[idx].id : 'rec-' + selectedDateStr,
+          id: existing ? existing.id : 'rec-' + selectedDateStr,
           date: selectedDateStr,
           title: 'Registro de ' + formatShortDate(selectedDateStr),
-          content: journalText ? (journalText.substring(0, 40) + (journalText.length > 40 ? '...' : '')) : 'Diário, Checklist & Fé',
+          content: journalText ? (journalText.substring(0, 40) + (journalText.length > 40 ? '...' : '')) : (existing?.content || 'Diário, Checklist & Fé'),
           isDailyRecord: true,
           journalText,
           gratitudeText: finalGratitude,
           decreesText: finalDecrees,
           prayerText: finalPrayer,
           checklist: dayChecklist,
-          deletedTaskIds: idx !== -1 ? prev[idx].deletedTaskIds : (selectedDateStr ? getDeletedTaskIdsForDate(selectedDateStr) : []),
+          deletedTaskIds: existing ? existing.deletedTaskIds : (selectedDateStr ? getDeletedTaskIdsForDate(selectedDateStr) : []),
           alterEgoWinner,
           alterEgoText,
           sleepBedTime,
@@ -2611,12 +2656,20 @@ ${weekReviewImprovements.map(i => `- ${i}`).join('\n')}`;
           reminderTime: noteReminderTime.trim() || undefined
         };
 
-        if (idx !== -1) {
-          if (JSON.stringify(prev[idx]) === JSON.stringify(updatedRecord)) return prev;
+        if (idx !== -1 && existing) {
+          // Never wipe out a richer record that arrived via sync while the form stayed blank
+          const existingScore = scoreCalendarNote(existing);
+          const nextScore = scoreCalendarNote(updatedRecord);
+          if (!hasAnyUserContent && existingScore > nextScore && lastHydratedScoreRef.current < existingScore) {
+            return prev;
+          }
+          if (JSON.stringify(existing) === JSON.stringify(updatedRecord)) return prev;
+          lastHydratedScoreRef.current = nextScore;
           const copy = [...prev];
           copy[idx] = updatedRecord;
           return copy;
         } else {
+          lastHydratedScoreRef.current = scoreCalendarNote(updatedRecord);
           return [...prev, updatedRecord];
         }
       });

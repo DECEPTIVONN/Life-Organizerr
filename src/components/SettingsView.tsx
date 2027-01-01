@@ -1137,6 +1137,8 @@ export default function SettingsView({
           ? ` (${res.dec2026RecoverableDates.length} de 1–30/dez/2026)`
           : '';
         setDeepScanMessage(`Encontrados ${res.recoverableDates.length} registro(s) novo(s) ou mais completo(s)${decMsg}.`);
+      } else if (res.supabaseStatus.error) {
+        setDeepScanMessage(`Atenção: erro ao consultar Supabase (${res.supabaseStatus.error}).`);
       } else {
         setDeepScanMessage('Nenhum registro extra de Meu Dia encontrado neste aparelho nem na nuvem.');
       }
@@ -1144,6 +1146,16 @@ export default function SettingsView({
       setDeepScanMessage('Erro ao executar varredura profunda.');
     } finally {
       setDeepScanLoading(false);
+    }
+  };
+
+  const handleCopyDeepScanReport = async () => {
+    if (!deepScanResult?.rawReportText) return;
+    try {
+      await navigator.clipboard.writeText(deepScanResult.rawReportText);
+      setDeepScanMessage('Diagnóstico copiado para a área de transferência.');
+    } catch (e) {
+      setDeepScanMessage('Não foi possível copiar automaticamente; selecione o texto abaixo.');
     }
   };
 
@@ -2114,6 +2126,36 @@ export default function SettingsView({
                           </span>
                         </div>
                       ))}
+                      {deepScanResult.supabaseStatus.error && (
+                        <p className="text-[9px] font-mono text-amber-400 pt-1 border-t border-zinc-800/80 break-words">
+                          Supabase: {deepScanResult.supabaseStatus.error}
+                        </p>
+                      )}
+                      {deepScanResult.supabaseStatus.currentKeyUpdatedAt && (
+                        <p className="text-[9px] font-mono text-zinc-500 pt-1 border-t border-zinc-800/80">
+                          Última gravação na nuvem ({syncKey}): {deepScanResult.supabaseStatus.currentKeyUpdatedAt}
+                        </p>
+                      )}
+                      {deepScanResult.allDec2026DatesFound.length > 0 && (
+                        <p className="text-[9px] font-mono text-zinc-400 pt-1 border-t border-zinc-800/80 break-words">
+                          Datas 1–30/dez encontradas: {deepScanResult.allDec2026DatesFound.join(', ')}
+                        </p>
+                      )}
+                      {deepScanResult.anomalousDates.length > 0 && (
+                        <p className="text-[9px] font-mono text-amber-300 pt-1 border-t border-zinc-800/80 break-words">
+                          Datas fora do padrão YYYY-MM-DD: {deepScanResult.anomalousDates.slice(0, 10).join(', ')}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyDeepScanReport}
+                        className="flex-1 py-1.5 bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-300 font-mono font-bold text-[9px] uppercase rounded-xl transition-all"
+                      >
+                        Copiar diagnóstico
+                      </button>
                     </div>
 
                     {deepScanResult.recoverableDates.length > 0 && onMergeRecoveredCalendarNotes ? (
@@ -2133,7 +2175,7 @@ export default function SettingsView({
                       </div>
                     ) : (
                       <p className="text-[9px] font-mono text-zinc-500 leading-relaxed">
-                        Se os dias 1–30/dez/2026 não aparecerem acima, rode esta mesma varredura no navegador/PC onde você usava antes (antes de limpar cache), importe um backup .json ou verifique os backups/PITR no painel do Supabase.
+                        Rode esta varredura no PWA/PC que mostrou alterações retidas na fila local (antes de limpar cache). Se nem lá aparecerem os dias 1–30/dez/2026, copie o diagnóstico acima e verifique os backups/PITR no painel do Supabase (tabela user_sync).
                       </p>
                     )}
                   </div>
