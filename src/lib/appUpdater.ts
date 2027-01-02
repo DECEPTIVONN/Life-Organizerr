@@ -6,7 +6,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { isNativeAndroid } from './nativeNotifications';
 
 export const UPDATE_REPO_OWNER = 'DECEPTIVONN';
-export const UPDATE_REPO_NAME = 'Life-Organizerr';
+export const UPDATE_REPO_NAME = 'Life-Organizer-APK';
 export const UPDATE_RELEASE_TAG = 'android-latest';
 const RELEASE_API_URL = `https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases/tags/${UPDATE_RELEASE_TAG}`;
 const UPDATE_JSON_MARKER = /<!--\s*PLANNER_UPDATE_JSON\s*([\s\S]*?)-->/;
@@ -498,6 +498,54 @@ function resumePersistedDownload() {
   }
 }
 
+const PENDING_UPDATE_PHASES: AppUpdatePhase[] = [
+  'available',
+  'downloading',
+  'ready',
+  'permission-required',
+  'error'
+];
+
+/**
+ * Clears stale persisted update state after the installed app is already at (or above)
+ * the downloaded version. Prevents the "ready/error" banner from sticking after an update.
+ */
+function clearStaleUpdateForInstalled(installed: { versionCode: number; versionName: string }): boolean {
+  const latestKnownCode = Number(state.latestVersionCode) || 0;
+  if (
+    !installed.versionCode ||
+    latestKnownCode <= 0 ||
+    installed.versionCode < latestKnownCode ||
+    !PENDING_UPDATE_PHASES.includes(state.phase)
+  ) {
+    return false;
+  }
+
+  stopPolling();
+  setState({
+    phase: 'up-to-date',
+    currentVersionCode: installed.versionCode,
+    currentVersionName: installed.versionName,
+    progress: 0,
+    downloadedBytes: 0,
+    totalBytes: -1,
+    downloadId: undefined,
+    apkUrl: undefined,
+    sha256: undefined,
+    error: undefined,
+    lastMessage: `Você está na versão mais recente (${installed.versionName || installed.versionCode}).`
+  });
+  return true;
+}
+
+export async function reconcileInstalledVersion(): Promise<void> {
+  if (!isNativeAndroid()) return;
+  try {
+    const installed = await getInstalledInfo();
+    clearStaleUpdateForInstalled(installed);
+  } catch {}
+}
+
 export async function checkForUpdate(options?: {
   manual?: boolean;
   autoDownload?: boolean;
@@ -525,6 +573,7 @@ export async function checkForUpdate(options?: {
   }
 
   const installed = await getInstalledInfo();
+  clearStaleUpdateForInstalled(installed);
   const preservePhase =
     state.phase === 'downloading' || state.phase === 'ready' || state.phase === 'permission-required';
   if (!preservePhase) {
@@ -551,6 +600,13 @@ export async function checkForUpdate(options?: {
         lastCheckedAt: checkedAt,
         latestVersionCode: installed.versionCode,
         latestVersionName: installed.versionName,
+        progress: 0,
+        downloadedBytes: 0,
+        totalBytes: -1,
+        downloadId: undefined,
+        apkUrl: undefined,
+        sha256: undefined,
+        error: undefined,
         lastMessage: 'Nenhuma versão publicada ainda ou versão atual é a mais recente.'
       });
       return state;
@@ -586,6 +642,13 @@ export async function checkForUpdate(options?: {
       lastCheckedAt: checkedAt,
       latestVersionCode: info.versionCode,
       latestVersionName: info.versionName,
+      progress: 0,
+      downloadedBytes: 0,
+      totalBytes: -1,
+      downloadId: undefined,
+      apkUrl: undefined,
+      sha256: undefined,
+      error: undefined,
       lastMessage: `Você está na versão mais recente (${installed.versionName || installed.versionCode}).`
     });
     return state;
@@ -672,9 +735,28 @@ export async function installDownloadedUpdate(): Promise<AppUpdateState> {
     });
     return state;
   } catch (err: any) {
+    const message = err?.message || 'Não foi possível abrir o instalador da atualização.';
+    if (/não é mais recente|not newer/i.test(message)) {
+      const installed = await getInstalledInfo();
+      stopPolling();
+      setState({
+        phase: 'up-to-date',
+        currentVersionCode: installed.versionCode || state.currentVersionCode,
+        currentVersionName: installed.versionName || state.currentVersionName,
+        progress: 0,
+        downloadedBytes: 0,
+        totalBytes: -1,
+        downloadId: undefined,
+        apkUrl: undefined,
+        sha256: undefined,
+        error: undefined,
+        lastMessage: `Você está na versão mais recente (${installed.versionName || installed.versionCode}).`
+      });
+      return state;
+    }
     setState({
       phase: 'error',
-      error: err?.message || 'Não foi possível abrir o instalador da atualização.'
+      error: message
     });
     return state;
   }
@@ -700,18 +782,26 @@ export function initAutoUpdater(): void {
   try {
     CapacitorApp.addListener('appStateChange', ({ isActive }) => {
       if (!isActive) return;
-      recheckInstallPermission().catch(() => {});
-      if (state.phase === 'downloading') {
-        resumePersistedDownload();
-      }
-      checkForUpdate({ silent: true, autoDownload: true }).catch(() => {});
+      reconcileInstalledVersion()
+        .catch(() => {})
+        .finally(() => {
+          recheckInstallPermission().catch(() => {});
+          if (state.phase === 'downloading') {
+            resumePersistedDownload();
+          }
+          checkForUpdate({ silent: true, autoDownload: true }).catch(() => {});
+        });
     });
   } catch (err) {
     console.warn('[Life Organizer Updater] appStateChange listener failed:', err);
   }
 
-  // Resume an interrupted download/ready state saved from a previous session.
-  resumePersistedDownload();
+  // Clear stale ready/error state first, then resume any interrupted download.
+  reconcileInstalledVersion()
+    .catch(() => {})
+    .finally(() => {
+      resumePersistedDownload();
+    });
 
   // Initial check shortly after the app opens
   window.setTimeout(() => {

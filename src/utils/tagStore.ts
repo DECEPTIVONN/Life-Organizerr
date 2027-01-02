@@ -1,4 +1,5 @@
 import { Note, CalendarNote, Goal, QuickReminder, FutureEvent } from '../types';
+import { isDemoAccount } from './demoAccount';
 
 export interface TagItem {
   id: string;
@@ -92,7 +93,7 @@ export function loadStoredTags(): TagItem[] {
   } catch (e) {
     console.error('Failed to load stored tags:', e);
   }
-  return INITIAL_TAGS;
+  return isDemoAccount() ? INITIAL_TAGS : [];
 }
 
 export function saveStoredTags(tags: TagItem[]): void {

@@ -23,6 +23,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { VisionBoardCard } from '../types';
 import { DEFAULT_VISION_BOARD_CARDS } from '../utils/visionBoardDefaults';
+import { isDemoAccount } from '../utils/demoAccount';
 
 export { DEFAULT_VISION_BOARD_CARDS };
 
@@ -384,7 +385,7 @@ export function VisionBoard({
 
   const handleResetToDefaults = () => {
     if (window.confirm("Restaurar os cards padrão do Vision Board para todas as áreas?")) {
-      setCards(DEFAULT_VISION_BOARD_CARDS);
+      setCards(isDemoAccount() ? DEFAULT_VISION_BOARD_CARDS : []);
     }
   };
 

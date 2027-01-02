@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { 
   FolderKanban, 
   Plus, 
@@ -259,7 +260,7 @@ export default function ProjetosView({
   projects,
   setProjects,
   addXp,
-  userName = 'Nando',
+  userName = '',
   userPhoto = 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=100'
 }: ProjetosViewProps) {
   // Navigation State: null = Hub view, string = active project ID
@@ -372,7 +373,7 @@ export default function ProjetosView({
     } catch (e) {
       console.error('Failed to parse mbc_project_prompts', e);
     }
-    return [
+    return isDemoAccount() ? [
       {
         id: 'prompt-seed-1',
         projectId: null,
@@ -417,7 +418,7 @@ export default function ProjetosView({
         tags: ['Copywriting', 'Marketing', 'Lançamento'],
         createdAt: new Date().toLocaleDateString('pt-BR')
       }
-    ];
+    ] : [];
   });
 
   useEffect(() => {
@@ -505,9 +506,9 @@ export default function ProjetosView({
   // Active Project object
   const activeProject = projects.find(p => p.id === activeProjectId) || null;
 
-  // Initialize seed demo project if projects is empty
+  // Initialize seed demo project if projects is empty (Test/Demo account only)
   useEffect(() => {
-    if (projects.length === 0) {
+    if (projects.length === 0 && isDemoAccount()) {
       const demoProject: Project = {
         id: 'proj-eneses-demo',
         title: 'ÊNESES - Sistema Principal',

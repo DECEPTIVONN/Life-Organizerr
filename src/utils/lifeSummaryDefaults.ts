@@ -1,3 +1,5 @@
+import { isDemoAccount } from './demoAccount';
+
 // Interfaces for LifeSummary state
 export interface Belief {
   id: string;
@@ -601,18 +603,21 @@ export const createInitialConquests = () => [
 export const createInitialActivities = () => ['', '', ''];
 
 export const ensureAreaFields = (areaData: any, areaKey: string) => {
+  const isDemo = isDemoAccount();
   const defaultGrid = createInitialReasonsGrid(areaKey);
 
   if (areaKey === 'body') {
-    const defaultPerceptions = {
-      arms: 'Ruim',
-      legs: 'Ruim',
-      stamina: 'Ruim',
-      fat: 'Ruim',
-      strength: 'Ruim'
-    };
+    const defaultPerceptions = isDemo
+      ? {
+          arms: 'Ruim',
+          legs: 'Ruim',
+          stamina: 'Ruim',
+          fat: 'Ruim',
+          strength: 'Ruim'
+        }
+      : { arms: '', legs: '', stamina: '', fat: '', strength: '' };
     
-    const defaultGridForBody = [
+    const defaultGridForBody = isDemo ? [
       { id: 'mente', label: 'Mente', checked: true, text: 'Mente Sã, corpo Sano;' },
       { id: 'espirito', label: 'Espírito', checked: true, text: 'Meu corpo é reflexo do meu espírito;' },
       { id: 'amor', label: 'Amor', checked: true, text: 'Eu me amo;' },
@@ -621,30 +626,30 @@ export const ensureAreaFields = (areaData: any, areaKey: string) => {
       { id: 'carreira', label: 'Carreira', checked: true, text: 'Me desenvolver nos esportes de luta e poder bater mais forte;' },
       { id: 'qualidade_vida', label: 'Qualidade de vida', checked: true, text: 'Evitar doenças e melhorar minha autoestima;' },
       { id: 'visao_vida', label: 'Visão de vida', checked: true, text: 'Me ver como alguém respeitável;' }
-    ];
+    ] : defaultGrid;
 
-    const defaultConquestsForBody = [
+    const defaultConquestsForBody = isDemo ? [
       { id: 'bc-1', text: 'Ganhar 5 quilos de músculos;', checked: true },
       { id: 'bc-2', text: 'Levantar com facilidade 20 kg;', checked: true },
       { id: 'bc-3', text: 'Treinar 2 horas todo dia;', checked: true },
       { id: 'bc-4', text: 'Ter resistência a dor;', checked: true },
       { id: 'bc-5', text: '7,5 horas de sono;', checked: true },
       { id: 'bc-6', text: 'Melhorar o fôlego;', checked: true }
-    ];
+    ] : createInitialConquests();
 
-    const defaultActivitiesForBody = [
+    const defaultActivitiesForBody = isDemo ? [
       'Levantamento de peso;',
       'Alongamento;',
       ';'
-    ];
+    ] : createInitialActivities();
 
     return {
       ...areaData,
       important: areaData?.important ?? '',
       whatIWantInFuture: areaData?.whatIWantInFuture ?? '',
       whyIWant: areaData?.whyIWant ?? '',
-      idealBodyImage: areaData?.idealBodyImage ?? 'https://images.unsplash.com/photo-1579758629938-03607ccdbaba?q=80&w=600',
-      ratings: areaData?.ratings || { arms: 1, legs: 1, stamina: 1, fat: 1, strength: 1 },
+      idealBodyImage: areaData?.idealBodyImage ?? (isDemo ? 'https://images.unsplash.com/photo-1579758629938-03607ccdbaba?q=80&w=600' : ''),
+      ratings: areaData?.ratings || (isDemo ? { arms: 1, legs: 1, stamina: 1, fat: 1, strength: 1 } : { arms: 0, legs: 0, stamina: 0, fat: 0, strength: 0 }),
       perceptions: areaData?.perceptions || defaultPerceptions,
       reasonsGrid: areaData?.reasonsGrid && areaData.reasonsGrid.length > 0 ? areaData.reasonsGrid : defaultGridForBody,
       conquests: areaData?.conquests && areaData.conquests.length > 0 ? areaData.conquests : defaultConquestsForBody,
@@ -653,7 +658,7 @@ export const ensureAreaFields = (areaData: any, areaKey: string) => {
   }
 
   if (areaKey === 'spirituality') {
-    const defaultBeliefs = [
+    const defaultBeliefs = isDemo ? [
       { id: 'sb-1', text: 'Acredito em Deus;' },
       { id: 'sb-2', text: 'Aceitei Jesus como senhor e salvador;' },
       { id: 'sb-3', text: 'Deus e o Paraíso me aguardam após a morte;' },
@@ -661,33 +666,37 @@ export const ensureAreaFields = (areaData: any, areaKey: string) => {
       { id: 'sb-5', text: 'Nada faltando, nada quebrado, nada fora do lugar;' },
       { id: 'sb-6', text: 'Tenho Mãos abençoadas, família protegida e bênçãos multiplicadas;' },
       { id: 'sb-7', text: 'Deus me livrará do laço do passarinheiro e da peste perniciosa e sobre as suas asas eu estarei seguro;' }
-    ];
+    ] : [];
 
-    const defaultObjectives = [
+    const defaultObjectives = isDemo ? [
       { id: 'so-1', text: 'Alcançar a salvação;' },
       { id: 'so-2', text: 'Converter mais 20 pessoas;' },
       { id: 'so-3', text: 'Ser um exemplo de Bom Cristão;' },
       { id: 'so-4', text: 'Ter as bênçãos de Deus;' },
       { id: 'so-5', text: 'Ajudar os não salvos;' }
-    ];
+    ] : [];
 
-    const defaultHabits = [
+    const defaultHabits = isDemo ? [
       { id: 'sh-1', label: 'Ler 5 e compreender capítulos da Bíblia;', checked: false, xpReward: 15 },
       { id: 'sh-2', label: 'Orar de manhã e à noite;', checked: false, xpReward: 15 },
       { id: 'sh-3', label: 'Praticar os ensinamentos de Cristo;', checked: false, xpReward: 15 },
       { id: 'sh-4', label: 'Ser Proativo;', checked: false, xpReward: 15 },
       { id: 'sh-5', label: 'Orar a Deus;', checked: false, xpReward: 15 }
-    ];
+    ] : [];
+
+    const savedBeliefs = Array.isArray(areaData?.beliefs) ? areaData.beliefs : [];
+    const savedObjectives = Array.isArray(areaData?.objectives) ? areaData.objectives : [];
+    const savedHabits = Array.isArray(areaData?.habits) ? areaData.habits : [];
 
     return {
       ...areaData,
       important: areaData?.important ?? '',
       whatIWantInFuture: areaData?.whatIWantInFuture ?? '',
       whyIWant: areaData?.whyIWant ?? '',
-      sonOfGodText: areaData?.sonOfGodText ?? 'Sou Filho Deus, sou imagem e semelhança do Senhor;',
-      beliefs: areaData?.beliefs && areaData.beliefs.length > 3 ? areaData.beliefs : defaultBeliefs,
-      objectives: areaData?.objectives && areaData.objectives.length > 0 ? areaData.objectives : defaultObjectives,
-      habits: areaData?.habits && areaData.habits.length > 3 ? areaData.habits : defaultHabits,
+      sonOfGodText: areaData?.sonOfGodText ?? (isDemo ? 'Sou Filho Deus, sou imagem e semelhança do Senhor;' : ''),
+      beliefs: isDemo ? (savedBeliefs.length > 3 ? savedBeliefs : defaultBeliefs) : savedBeliefs,
+      objectives: isDemo ? (savedObjectives.length > 0 ? savedObjectives : defaultObjectives) : savedObjectives,
+      habits: isDemo ? (savedHabits.length > 3 ? savedHabits : defaultHabits) : savedHabits,
       reasonsGrid: areaData?.reasonsGrid || defaultGrid,
       conquests: areaData?.conquests || createInitialConquests(),
       activities: areaData?.activities || createInitialActivities()
@@ -699,14 +708,14 @@ export const ensureAreaFields = (areaData: any, areaKey: string) => {
       ...areaData,
       important: areaData?.important ?? '',
       whatIWantInFuture: areaData?.whatIWantInFuture ?? '',
-      whyIWant: areaData?.whyIWant ?? 'Ninguém vence sozinho. O calor humano e a partilha dão significado à jornada da vida.',
-      relations: areaData?.relations && areaData.relations.length > 0 ? areaData.relations : defaultState.social.relations,
-      values: areaData?.values && areaData.values.length > 0 ? areaData.values : defaultState.social.values,
-      behaviorsToAvoid: areaData?.behaviorsToAvoid && areaData.behaviorsToAvoid.length > 0 ? areaData.behaviorsToAvoid : defaultState.social.behaviorsToAvoid,
-      dedicateTimeList: areaData?.dedicateTimeList && areaData.dedicateTimeList.length > 0 ? areaData.dedicateTimeList : defaultState.social.dedicateTimeList,
-      motivatorsList: areaData?.motivatorsList && areaData.motivatorsList.length > 0 ? areaData.motivatorsList : defaultState.social.motivatorsList,
-      mentors: areaData?.mentors && areaData.mentors.length > 0 ? areaData.mentors : defaultState.social.mentors,
-      influencers: areaData?.influencers && areaData.influencers.length > 0 ? areaData.influencers : defaultState.social.influencers,
+      whyIWant: areaData?.whyIWant ?? (isDemo ? 'Ninguém vence sozinho. O calor humano e a partilha dão significado à jornada da vida.' : ''),
+      relations: areaData?.relations && areaData.relations.length > 0 ? areaData.relations : (isDemo ? defaultState.social.relations : []),
+      values: areaData?.values && areaData.values.length > 0 ? areaData.values : (isDemo ? defaultState.social.values : []),
+      behaviorsToAvoid: areaData?.behaviorsToAvoid && areaData.behaviorsToAvoid.length > 0 ? areaData.behaviorsToAvoid : (isDemo ? defaultState.social.behaviorsToAvoid : []),
+      dedicateTimeList: areaData?.dedicateTimeList && areaData.dedicateTimeList.length > 0 ? areaData.dedicateTimeList : (isDemo ? defaultState.social.dedicateTimeList : []),
+      motivatorsList: areaData?.motivatorsList && areaData.motivatorsList.length > 0 ? areaData.motivatorsList : (isDemo ? defaultState.social.motivatorsList : []),
+      mentors: areaData?.mentors && areaData.mentors.length > 0 ? areaData.mentors : (isDemo ? defaultState.social.mentors : []),
+      influencers: areaData?.influencers && areaData.influencers.length > 0 ? areaData.influencers : (isDemo ? defaultState.social.influencers : []),
       reasonsGrid: areaData?.reasonsGrid || defaultGrid,
       conquests: areaData?.conquests || createInitialConquests(),
       activities: areaData?.activities || createInitialActivities()
@@ -733,23 +742,23 @@ export const ensureAreaFields = (areaData: any, areaKey: string) => {
       important: areaData?.important ?? '',
       whatIWantInFuture: areaData?.whatIWantInFuture ?? '',
       whyIWant: areaData?.whyIWant ?? '',
-      qualities: areaData?.qualities ?? defaultState.mind.qualities,
-      improvements: areaData?.improvements ?? defaultState.mind.improvements,
-      weaknesses: areaData?.weaknesses ?? defaultState.mind.weaknesses,
-      intellectualGoals: areaData?.intellectualGoals ?? defaultState.mind.intellectualGoals,
-      positiveEmotion: areaData?.positiveEmotion ?? defaultState.mind.positiveEmotion,
-      negativeEmotion: areaData?.negativeEmotion ?? defaultState.mind.negativeEmotion,
+      qualities: areaData?.qualities ?? (isDemo ? defaultState.mind.qualities : ''),
+      improvements: areaData?.improvements ?? (isDemo ? defaultState.mind.improvements : ''),
+      weaknesses: areaData?.weaknesses ?? (isDemo ? defaultState.mind.weaknesses : ''),
+      intellectualGoals: areaData?.intellectualGoals ?? (isDemo ? defaultState.mind.intellectualGoals : []),
+      positiveEmotion: areaData?.positiveEmotion ?? (isDemo ? defaultState.mind.positiveEmotion : ''),
+      negativeEmotion: areaData?.negativeEmotion ?? (isDemo ? defaultState.mind.negativeEmotion : ''),
       meditationThoughts: areaData?.meditationThoughts ?? '',
-      posEmotionName: areaData?.posEmotionName ?? 'Gratidão',
-      posEmotionMeaning: areaData?.posEmotionMeaning ?? 'É um mandamento de Deus, mesmo assim raramente me sinto grato pelo que tenho pois sempre quero algo melhor, mas vou mudar isso pois me permitirá ser mais eficiente e emocionalmente controlado;',
-      posEmotionHowToCultivate: areaData?.posEmotionHowToCultivate ?? 'Escrever num diário, todo dia, motivos para gratidão',
-      posEmotionTriggers: areaData?.posEmotionTriggers ?? 'Ver como uma situação poderia ter sido pior;\nRaros momentos de empatia;\nLista',
-      posEmotionStrategies: areaData?.posEmotionStrategies ?? 'Agradecer;\nMeditar;\nAnotar em um diário;',
-      negEmotionName: areaData?.negEmotionName ?? 'Vergonha',
-      negEmotionEffect: areaData?.negEmotionEffect ?? 'Sinto culpa e vergonha por coisas que faço e vejo a reprovação das pessoas pois ter moral é algo fundamental;',
-      negEmotionHowToSuppress: areaData?.negEmotionHowToSuppress ?? 'Evitar situações e ações que levem a este estado e diminuir a importância dos outros na minha vida;',
-      negEmotionTriggers: areaData?.negEmotionTriggers ?? 'Ouvir o julgamento das outras pessoas;\nO desprezo dos outros;\nSer mal falado;',
-      negEmotionStrategies: areaData?.negEmotionStrategies ?? 'Ter mais moral;\nNão ser permissivo com essas situações;\nFazer mais ações positivas;',
+      posEmotionName: areaData?.posEmotionName ?? (isDemo ? 'Gratidão' : ''),
+      posEmotionMeaning: areaData?.posEmotionMeaning ?? (isDemo ? 'É um mandamento de Deus, mesmo assim raramente me sinto grato pelo que tenho pois sempre quero algo melhor, mas vou mudar isso pois me permitirá ser mais eficiente e emocionalmente controlado;' : ''),
+      posEmotionHowToCultivate: areaData?.posEmotionHowToCultivate ?? (isDemo ? 'Escrever num diário, todo dia, motivos para gratidão' : ''),
+      posEmotionTriggers: areaData?.posEmotionTriggers ?? (isDemo ? 'Ver como uma situação poderia ter sido pior;\nRaros momentos de empatia;\nLista' : ''),
+      posEmotionStrategies: areaData?.posEmotionStrategies ?? (isDemo ? 'Agradecer;\nMeditar;\nAnotar em um diário;' : ''),
+      negEmotionName: areaData?.negEmotionName ?? (isDemo ? 'Vergonha' : ''),
+      negEmotionEffect: areaData?.negEmotionEffect ?? (isDemo ? 'Sinto culpa e vergonha por coisas que faço e vejo a reprovação das pessoas pois ter moral é algo fundamental;' : ''),
+      negEmotionHowToSuppress: areaData?.negEmotionHowToSuppress ?? (isDemo ? 'Evitar situações e ações que levem a este estado e diminuir a importância dos outros na minha vida;' : ''),
+      negEmotionTriggers: areaData?.negEmotionTriggers ?? (isDemo ? 'Ouvir o julgamento das outras pessoas;\nO desprezo dos outros;\nSer mal falado;' : ''),
+      negEmotionStrategies: areaData?.negEmotionStrategies ?? (isDemo ? 'Ter mais moral;\nNão ser permissivo com essas situações;\nFazer mais ações positivas;' : ''),
       reasonsGrid: areaData?.reasonsGrid || defaultGrid,
       conquests: areaData?.conquests || createInitialConquests(),
       activities: areaData?.activities || createInitialActivities()
@@ -768,13 +777,15 @@ export const ensureAreaFields = (areaData: any, areaKey: string) => {
 };
 
 export const ensureVertentesAndPontos = (savedState: any) => {
+  const isDemo = isDemoAccount();
+  const fill = isDemo ? 5 : 0;
   const defaultVertentes = {
-    spirituality: { conexao: 5, proposito: 5, paz: 5 },
-    body: { saude: 5, vitalidade: 5, estetica: 5 },
-    mind: { emocional: 5, intelectual: 5, foco: 5 },
-    social: { familia: 5, amoroso: 5, social: 5 },
-    finances: { realizacao: 5, financeiro: 5, social: 5 },
-    entertainment: { tempo: 5, hobbies: 5, desconexao: 5 }
+    spirituality: { conexao: fill, proposito: fill, paz: fill },
+    body: { saude: fill, vitalidade: fill, estetica: fill },
+    mind: { emocional: fill, intelectual: fill, foco: fill },
+    social: { familia: fill, amoroso: fill, social: fill },
+    finances: { realizacao: fill, financeiro: fill, social: fill },
+    entertainment: { tempo: fill, hobbies: fill, desconexao: fill }
   };
 
   const v = { ...defaultVertentes };
@@ -827,7 +838,7 @@ export const ensureVertentesAndPontos = (savedState: any) => {
     return { ...p, categoria: cat };
   });
 
-  if (pontos.length === 0) {
+  if (pontos.length === 0 && isDemo) {
     pontos = [
       { id: 'pa-1', categoria: 'social', texto: 'Ver mais minha família', checked: false },
       { id: 'pa-2', categoria: 'social', texto: 'Criar novas amizades', checked: false },
@@ -842,15 +853,35 @@ export const ensureVertentesAndPontos = (savedState: any) => {
   return { vertentes: v, pontosAtencao: pontos };
 };
 
+const buildEmptyValue = (value: any): any => {
+  if (Array.isArray(value)) return [];
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const key of Object.keys(value)) {
+      out[key] = buildEmptyValue(value[key]);
+    }
+    return out;
+  }
+  if (typeof value === 'string') return '';
+  if (typeof value === 'boolean') return false;
+  if (typeof value === 'number') return 0;
+  return value;
+};
+
+/** Empty Life Summary structure for new accounts (no placeholder content). */
+export const createEmptyLifeSummaryState = (): LifeSummaryState =>
+  buildEmptyValue(defaultState) as LifeSummaryState;
+
 export const mergeWithDefaults = (savedState: any): LifeSummaryState => {
   const { vertentes, pontosAtencao } = ensureVertentesAndPontos(savedState);
+  const base = isDemoAccount() ? defaultState : createEmptyLifeSummaryState();
   return {
-    spirituality: ensureAreaFields(savedState?.spirituality || defaultState.spirituality, 'spirituality'),
-    body: ensureAreaFields(savedState?.body || defaultState.body, 'body'),
-    mind: ensureAreaFields(savedState?.mind || defaultState.mind, 'mind'),
-    social: ensureAreaFields(savedState?.social || defaultState.social, 'social'),
-    finances: ensureAreaFields(savedState?.finances || defaultState.finances, 'finances'),
-    entertainment: ensureAreaFields(savedState?.entertainment || defaultState.entertainment, 'entertainment'),
+    spirituality: ensureAreaFields(savedState?.spirituality || base.spirituality, 'spirituality'),
+    body: ensureAreaFields(savedState?.body || base.body, 'body'),
+    mind: ensureAreaFields(savedState?.mind || base.mind, 'mind'),
+    social: ensureAreaFields(savedState?.social || base.social, 'social'),
+    finances: ensureAreaFields(savedState?.finances || base.finances, 'finances'),
+    entertainment: ensureAreaFields(savedState?.entertainment || base.entertainment, 'entertainment'),
     vertentes,
     pontosAtencao,
   };

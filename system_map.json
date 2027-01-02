@@ -98,18 +98,18 @@
     "nativeConsumer": "notificationHelper#syncAlarmsToServiceWorker -> liveTimerNotifications#syncNativeLiveTimers -> TimerForegroundService (live timers) + nativeNotifications#scheduleNativeAlarms -> AlarmManager (demais alarmes)"
   },
   "updatePipeline": {
-    "workflow": ".github/workflows/android.yml",
-    "trigger": "push em qualquer branch, tags v*, workflow_dispatch",
+    "workflow": "DECEPTIVONN/Life-Organizer-APK/.github/workflows/android.yml",
+    "trigger": "push na main/tags v* no repo privado (repository_dispatch) ou workflow_dispatch manual no repo público",
     "versioning": {
-      "versionCode": "1000 + github.run_number",
-      "versionName": "<package.json version>.<github.run_number>"
+      "versionCode": "100000 + github.run_number (monotônico)",
+      "versionName": "<package.json version>.<1000 + github.run_number>"
     },
     "release": {
       "tag": "android-latest",
       "assets": ["planner-latest.apk", "version.json"],
       "metadataInBody": "<!-- PLANNER_UPDATE_JSON {versionCode, versionName, apkUrl, commit, branch, builtAt, notes} -->",
-      "apiUrl": "https://api.github.com/repos/DECEPTIVONN/Life-Organizerr/releases/tags/android-latest",
-      "apkUrl": "https://github.com/DECEPTIVONN/Life-Organizerr/releases/download/android-latest/planner-latest.apk"
+      "apiUrl": "https://api.github.com/repos/DECEPTIVONN/Life-Organizer-APK/releases/tags/android-latest",
+      "apkUrl": "https://github.com/DECEPTIVONN/Life-Organizer-APK/releases/download/android-latest/planner-latest.apk"
     },
     "client": {
       "check": "src/lib/appUpdater.ts#checkForUpdate",

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { 
   Flame, 
   Zap, 
@@ -217,7 +218,7 @@ function DashboardView({
         console.error(e);
       }
     }
-    return [
+    return isDemoAccount() ? [
       {
         id: 'card-1',
         icon: 'Flame',
@@ -260,7 +261,7 @@ function DashboardView({
         title: 'Prosperidade',
         imageUrl: 'https://images.unsplash.com/photo-1618042164219-62c820f10723?q=80&w=600&auto=format&fit=crop'
       }
-    ];
+    ] : [];
   });
 
   const customCards = propCustomCards || localCustomCards;

@@ -44,6 +44,24 @@ const AnuaisView = lazy(() => import('./components/AnuaisView'));
 const RemindersView = lazy(() => import('./components/RemindersView'));
 const ProjetosView = lazy(() => import('./components/ProjetosView'));
 const LeagueRankingView = lazy(() => import('./components/LeagueRankingView').then((m) => ({ default: m.LeagueRankingView })));
+
+// Lazy chunks preloaded during the native loading screen so the first tab opens ready.
+const TAB_PRELOADERS: Record<string, () => Promise<unknown>> = {
+  checklist: () => import('./components/ChecklistView'),
+  financas: () => import('./components/FinancesView'),
+  metas: () => import('./components/GoalsView'),
+  calendario: () => import('./components/CalendarView'),
+  documentos: () => import('./components/DocumentsView'),
+  notas: () => import('./components/NotesView'),
+  configuracoes: () => import('./components/SettingsView'),
+  perfil: () => import('./components/ProfileView'),
+  resumo: () => import('./components/LifeSummaryView'),
+  anuais: () => import('./components/AnuaisView'),
+  lembretes: () => import('./components/RemindersView'),
+  projetos: () => import('./components/ProjetosView'),
+  classificacao: () => import('./components/LeagueRankingView'),
+  ligas: () => import('./components/LeagueRankingView'),
+};
 import { CinematicBackground, BackgroundAtmosphereMode, BackgroundAtmosphereIntensity } from './components/CinematicBackground';
 import {
   saveToSupabase,
@@ -97,6 +115,33 @@ import { NativeHealthBanner } from './components/NativeHealthBanner';
 import { App as CapacitorApp } from '@capacitor/app';
 
 import { DEFAULT_VISION_BOARD_CARDS } from './utils/visionBoardDefaults';
+import { isDemoAccount } from './utils/demoAccount';
+import {
+  DEMO_BANK_ACCOUNTS,
+  DEMO_BOOKS,
+  DEMO_BUDGET_LIMITS,
+  DEMO_CREDIT_CARDS,
+  DEMO_CUSTOM_CARDS,
+  DEMO_DAILY_TASKS,
+  DEMO_DEBT_ITEMS,
+  DEMO_DOCUMENTS,
+  DEMO_FUTURE_EVENTS,
+  DEMO_GOALS,
+  DEMO_HABITS,
+  DEMO_INVESTMENT_TRANSACTIONS,
+  DEMO_MONTHLY_REVIEWS,
+  DEMO_NOTES,
+  DEMO_ROUTINE,
+  DEMO_TIMELINES,
+  DEMO_WEEKLY_REVIEWS,
+  getDemoBibleTracker,
+  getDemoBookTracker,
+  getDemoCalendarNotes,
+  getDemoFinances,
+  getDemoGridRoutine,
+  getDemoReminders
+} from './utils/demoData';
+import { createEmptyLifeSummaryState } from './utils/lifeSummaryDefaults';
 import type { BankAccount, CreditCardItem, DebtItem, BudgetLimit } from './components/FinancesView';
 import { cleanupExpiredGridRoutine, cleanupExpiredRoutineItems } from './utils/routineUtils';
 import { getDeletedTaskIdsForDate } from './utils/taskStorage';
@@ -201,9 +246,11 @@ export default function App() {
     return enabled && pass !== '';
   });
 
-  // Loading screen state (only displayed when genuinely synchronizing data with the cloud)
-  const [isSyncLoading, setIsSyncLoading] = useState<boolean>(false);
+  // On the Android app the loading screen is always the first screen shown,
+  // so bundled resources, fonts and the first tab chunk are ready before entry.
+  const [isSyncLoading, setIsSyncLoading] = useState<boolean>(() => isNativePlatform());
   const [isUnlockLoading, setIsUnlockLoading] = useState<boolean>(false);
+  const [nativeBootReady, setNativeBootReady] = useState<boolean>(() => !isNativePlatform());
 
   // --- Core Auth & User Session States ---
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
@@ -225,12 +272,12 @@ export default function App() {
   // --- Core States & LocalStorage Hydration ---
   const [userName, setUserName] = useState(() => {
     if (currentUser?.name) return currentUser.name;
-    return localStorage.getItem('mbc_userName') || 'Nando';
+    return localStorage.getItem('mbc_userName') || (isDemoAccount() ? 'Nando' : '');
   });
 
   const [userPhoto, setUserPhoto] = useState(() => {
     if (currentUser?.photo) return currentUser.photo;
-    return localStorage.getItem('mbc_userPhoto') || 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=100';
+    return localStorage.getItem('mbc_userPhoto') || (isDemoAccount() ? 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=100' : '');
   });
 
   const [userHandle, setUserHandle] = useState(() => {
@@ -240,7 +287,7 @@ export default function App() {
 
   const [userEmail, setUserEmail] = useState(() => {
     if (currentUser?.email) return currentUser.email;
-    return localStorage.getItem('mbc_userEmail') || 'etanomicosl5@gmail.com';
+    return localStorage.getItem('mbc_userEmail') || (isDemoAccount() ? 'etanomicosl5@gmail.com' : '');
   });
 
   const [userPassword, setUserPassword] = useState(() => {
@@ -410,6 +457,40 @@ export default function App() {
     return saved === 'agentes' ? 'dashboard' : saved;
   });
 
+  // Native boot readiness: wait for fonts, first paint and the initial tab chunk.
+  useEffect(() => {
+    if (!isNativePlatform()) {
+      setNativeBootReady(true);
+      return;
+    }
+    let cancelled = false;
+    const prepare = async () => {
+      const jobs: Promise<unknown>[] = [];
+      try {
+        const preload = TAB_PRELOADERS[activeTab];
+        if (preload) jobs.push(preload().catch(() => undefined));
+      } catch {}
+      try {
+        const fonts = (document as any).fonts;
+        if (fonts && fonts.ready) {
+          jobs.push(Promise.resolve(fonts.ready).catch(() => undefined));
+        }
+      } catch {}
+      jobs.push(new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }));
+      await Promise.race([
+        Promise.all(jobs),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 2500))
+      ]);
+      if (!cancelled) setNativeBootReady(true);
+    };
+    prepare().catch(() => {
+      if (!cancelled) setNativeBootReady(true);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
   const [reminders, setReminders] = useState<QuickReminder[]>(() => {
     try {
       const saved = localStorage.getItem('mbc_reminders');
@@ -417,21 +498,7 @@ export default function App() {
     } catch (e) {
       console.error('Error loading reminders:', e);
     }
-    return [
-      {
-        id: 'rem-demo-1',
-        title: 'Beber 500ml de Água 💧',
-        mode: 'timer',
-        durationSeconds: 300,
-        targetTimestamp: Date.now() + 300000,
-        paused: false,
-        category: 'Saúde',
-        priority: 'media',
-        soundEnabled: true,
-        status: 'active',
-        createdAt: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-      }
-    ];
+    return isDemoAccount() ? getDemoReminders() : [];
   });
 
   const [projects, setProjects] = useState<Project[]>(() => {
@@ -533,12 +600,12 @@ export default function App() {
 
   const [xpTotal, setXpTotal] = useState<number>(() => {
     const saved = localStorage.getItem('mbc_xpTotal');
-    return saved ? parseInt(saved, 10) : 985;
+    return saved ? parseInt(saved, 10) : (isDemoAccount() ? 985 : 0);
   });
 
   const [streak, setStreak] = useState<number>(() => {
     const saved = localStorage.getItem('mbc_streak');
-    return saved ? parseInt(saved, 10) : 4;
+    return saved ? parseInt(saved, 10) : (isDemoAccount() ? 4 : 0);
   });
 
   const [isStreakHubOpen, setIsStreakHubOpen] = useState(false);
@@ -553,26 +620,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_bookTracker", e);
     }
-    const today = new Date();
-    const getPastDateStr = (daysAgo: number) => {
-      const d = new Date(today);
-      d.setDate(today.getDate() - daysAgo);
-      return d.toISOString().split('T')[0];
-    };
-
-    return {
-      bookName: 'Hábitos Atômicos',
-      totalPages: 250,
-      deadlineDays: 14,
-      pagesRead: 53,
-      startedDate: getPastDateStr(5),
-      history: [
-        { date: getPastDateStr(4), pagesReadToday: 15, dailyTarget: 18 },
-        { date: getPastDateStr(3), pagesReadToday: 20, dailyTarget: 18 },
-        { date: getPastDateStr(2), pagesReadToday: 18, dailyTarget: 18 },
-        { date: getPastDateStr(0), pagesReadToday: 12, dailyTarget: 18 }
-      ]
-    };
+    return (isDemoAccount() ? getDemoBookTracker() : getDefaultBookTracker()) as BookTracker;
   });
 
   const [bibleTracker, setBibleTracker] = useState<BibleTracker>(() => {
@@ -585,25 +633,7 @@ export default function App() {
       console.error("Failed to parse mbc_bibleTracker", e);
     }
 
-    const today = new Date();
-    const getPastDateStr = (daysAgo: number) => {
-      const d = new Date(today);
-      d.setDate(today.getDate() - daysAgo);
-      return d.toISOString().split('T')[0];
-    };
-
-    return {
-      vezesNoAno: 1,
-      capitulosJaLidos: 16,
-      chaptersReadToday: 4,
-      lastReadDate: getPastDateStr(0),
-      history: [
-        { date: getPastDateStr(4), chaptersReadToday: 4, dailyTarget: 4 },
-        { date: getPastDateStr(3), chaptersReadToday: 4, dailyTarget: 4 },
-        { date: getPastDateStr(2), chaptersReadToday: 4, dailyTarget: 4 },
-        { date: getPastDateStr(0), chaptersReadToday: 4, dailyTarget: 4 }
-      ]
-    };
+    return (isDemoAccount() ? getDemoBibleTracker() : getDefaultBibleTracker()) as BibleTracker;
   });
 
   // Local storage persistence for trackers
@@ -771,13 +801,7 @@ export default function App() {
     }
 
     localStorage.setItem('mbc_last_daily_reset', todayStr);
-    return [
-      { id: 'dt-1', text: 'Limpar a mente e meditar por 15 minutos', completed: false, xpReward: 10, category: 'O Básico' },
-      { id: 'dt-2', text: 'Treino de alta intensidade na academia', completed: false, xpReward: 10, category: 'O Básico' },
-      { id: 'dt-3', text: 'Leitura de 10 páginas de livro de desenvolvimento', completed: false, xpReward: 10, category: 'Segundo Cérebro' },
-      { id: 'dt-4', text: 'Revisar as metas e projetos da semana', completed: false, xpReward: 10, category: 'Metas' },
-      { id: 'dt-5', text: 'Registrar despesas e receitas diárias', completed: false, xpReward: 10, category: 'Canalização' }
-    ];
+    return isDemoAccount() ? DEMO_DAILY_TASKS : [];
   });
 
   useEffect(() => {
@@ -798,66 +822,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_goals", e);
     }
-    return [
-      { 
-        id: 'g-1', 
-        title: 'Dominar Desenvolvimento Full Stack', 
-        actionsDone: 4, 
-        actionsTotal: 10, 
-        completed: false, 
-        xpReward: 100,
-        area: 'Carreira',
-        createdAt: '2026-07-01',
-        deadline: '2026-12-31',
-        notes: [
-          { id: 'n-g1-1', date: '2026-07-02', text: 'Instalei o Node.js e iniciei estudos do Express.' },
-          { id: 'n-g1-2', date: '2026-07-05', text: 'Configurei banco de dados básico e as primeiras rotas.' }
-        ]
-      },
-      { 
-        id: 'g-2', 
-        title: 'Ler 12 livros de alta performance este ano', 
-        actionsDone: 3, 
-        actionsTotal: 12, 
-        completed: false, 
-        xpReward: 100,
-        area: 'Hobbies',
-        createdAt: '2026-07-02',
-        deadline: '2026-12-31',
-        notes: [
-          { id: 'n-g2-1', date: '2026-07-04', text: 'Terminei a leitura do livro "Hábitos Atômicos" de James Clear.' }
-        ]
-      },
-      { 
-        id: 'g-3', 
-        title: 'Faturar R$ 5.000 com freelas extras', 
-        actionsDone: 3, 
-        actionsTotal: 5, 
-        completed: false, 
-        xpReward: 100,
-        area: 'Financeiro',
-        createdAt: '2026-07-03',
-        deadline: '2026-09-30',
-        notes: [
-          { id: 'n-g3-1', date: '2026-07-06', text: 'Fechei o primeiro contrato de freela de landing page!' }
-        ]
-      },
-      { 
-        id: 'g-4', 
-        title: 'Desafio Físico de 30 Dias Ininterruptos', 
-        actionsDone: 30, 
-        actionsTotal: 30, 
-        completed: true, 
-        xpReward: 100,
-        area: 'Físico',
-        createdAt: '2026-06-12',
-        completedAt: '2026-07-12',
-        notes: [
-          { id: 'n-g4-1', date: '2026-06-15', text: 'Primeiros 3 dias de cardio concluídos sem falhar.' },
-          { id: 'n-g4-2', date: '2026-07-12', text: 'Desafio completo! 30 dias ininterruptos de treino extremo.' }
-        ]
-      }
-    ];
+    return isDemoAccount() ? DEMO_GOALS : [];
   });
 
   const [timelines, setTimelines] = useState<TimelineGoal[]>(() => {
@@ -870,36 +835,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_timelines", e);
     }
-    return [
-      {
-        id: 't-1',
-        objective: 'Falar Inglês Fluente',
-        createdAt: '2026-07-16',
-        actions: [
-          { id: 'ta-1', text: 'Usar Duolingo (30 min) todos os dias', completed: false, horizon: '1_day' },
-          { id: 'ta-2', text: 'Assistir a 1 vídeo no YouTube em inglês', completed: false, horizon: '1_week' },
-          { id: 'ta-3', text: 'Ler 1 artigo curto por semana', completed: false, horizon: '1_week' },
-          { id: 'ta-4', text: 'Completar 4 semanas sem desanimar', completed: false, horizon: '1_month' },
-          { id: 'ta-5', text: 'Fazer 1 conversação experimental de 30 min', completed: false, horizon: '1_month' },
-          { id: 'ta-6', text: 'Fazer um curso intensivo de conversação', completed: false, horizon: '1_year' },
-          { id: 'ta-7', text: 'Alcançar nível intermediário/avançado', completed: false, horizon: '3_years' },
-          { id: 'ta-8', text: 'Falar inglês fluentemente em reuniões de trabalho', completed: false, horizon: '10_years' }
-        ]
-      },
-      {
-        id: 't-2',
-        objective: 'Maratonista (Correr 42k)',
-        createdAt: '2026-07-16',
-        actions: [
-          { id: 'ta-9', text: 'Caminhar/Correr leve por 20 minutos', completed: false, horizon: '1_day' },
-          { id: 'ta-10', text: 'Correr 10k sem parar no final de semana', completed: false, horizon: '1_week' },
-          { id: 'ta-11', text: 'Treinar 4 vezes na semana consistentemente', completed: false, horizon: '1_month' },
-          { id: 'ta-12', text: 'Correr a primeira Meia Maratona (21k)', completed: false, horizon: '1_year' },
-          { id: 'ta-13', text: 'Estabilizar ritmo e treinos de longa distância', completed: false, horizon: '3_years' },
-          { id: 'ta-14', text: 'Concluir uma Maratona oficial (42k)', completed: false, horizon: '10_years' }
-        ]
-      }
-    ];
+    return isDemoAccount() ? DEMO_TIMELINES : [];
   });
 
   const [finances, setFinances] = useState<FinanceEntry[]>(() => {
@@ -912,14 +848,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_finances", e);
     }
-    return [
-      { id: 'f-1', type: 'income', amount: 4500.00, category: 'Salário', description: 'Salário Tech Dev', date: getTodayDateStr() },
-      { id: 'f-2', type: 'income', amount: 1200.00, category: 'Freelance', description: 'Criação de Landing Page', date: getTodayDateStr() },
-      { id: 'f-3', type: 'expense', amount: 1800.00, category: 'Moradia', description: 'Aluguel & Condomínio', date: getTodayDateStr() },
-      { id: 'f-4', type: 'expense', amount: 350.00, category: 'Alimentação', description: 'Supermercado Semanal', date: getTodayDateStr() },
-      { id: 'f-5', type: 'expense', amount: 29.90, category: 'Assinaturas', description: 'MBCplanner Premium', date: getTodayDateStr() },
-      { id: 'f-6', type: 'expense', amount: 119.00, category: 'Lazer', description: 'Mensalidade Academia', date: getTodayDateStr() }
-    ];
+    return isDemoAccount() ? getDemoFinances() : [];
   });
 
   const [routine, setRoutine] = useState<RoutineItem[]>(() => {
@@ -932,52 +861,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_routine", e);
     }
-    return [
-      // Segunda-feira (1)
-      { id: 'rt-1', dayOfWeek: 1, time: '07:00', task: 'Acordar, luz solar e copo d\'água', completed: true },
-      { id: 'rt-2', dayOfWeek: 1, time: '07:30', task: 'Leitura matinal (15 min)', completed: true },
-      { id: 'rt-3', dayOfWeek: 1, time: '08:00', task: 'Planejamento diário MBC', completed: true },
-      { id: 'rt-4', dayOfWeek: 1, time: '09:00', task: 'Deep Work - Foco inabalável', completed: false },
-      { id: 'rt-5', dayOfWeek: 1, time: '14:00', task: 'Estudos / Cursos online', completed: false },
-      { id: 'rt-6', dayOfWeek: 1, time: '18:00', task: 'Treino de Força / Academia', completed: false },
-
-      // Terça-feira (2)
-      { id: 'rt-7', dayOfWeek: 2, time: '07:00', task: 'Acordar, luz solar e hidratação', completed: false },
-      { id: 'rt-8', dayOfWeek: 2, time: '07:30', task: 'Meditação transcendental', completed: false },
-      { id: 'rt-9', dayOfWeek: 2, time: '09:00', task: 'Deep Work - Projetos Principais', completed: false },
-      { id: 'rt-10', dayOfWeek: 2, time: '18:00', task: 'Corrida ao ar livre', completed: false },
-
-      // Quarta-feira (3)
-      { id: 'rt-11', dayOfWeek: 3, time: '07:00', task: 'Acordar e café da manhã leve', completed: false },
-      { id: 'rt-12', dayOfWeek: 3, time: '07:30', task: 'Escrita livre / Diário matinal', completed: false },
-      { id: 'rt-13', dayOfWeek: 3, time: '09:00', task: 'Reuniões de Alinhamento e Foco', completed: false },
-      { id: 'rt-14', dayOfWeek: 3, time: '18:00', task: 'Treino de Força / Academia', completed: false },
-
-      // Quinta-feira (4)
-      { id: 'rt-15', dayOfWeek: 4, time: '07:00', task: 'Acordar e Alongamento leve', completed: false },
-      { id: 'rt-16', dayOfWeek: 4, time: '07:30', task: 'Revisão de anotações e metas', completed: false },
-      { id: 'rt-17', dayOfWeek: 4, time: '09:00', task: 'Deep Work - Escrita e código', completed: false },
-      { id: 'rt-18', dayOfWeek: 4, time: '18:00', task: 'Cardio de alta intensidade', completed: false },
-
-      // Sexta-feira (5)
-      { id: 'rt-19', dayOfWeek: 5, time: '07:00', task: 'Acordar, luz solar e copo d\'água', completed: true },
-      { id: 'rt-20', dayOfWeek: 5, time: '07:30', task: 'Visualização de objetivos', completed: true },
-      { id: 'rt-21', dayOfWeek: 5, time: '09:00', task: 'Deep Work - Finalizar tarefas semanais', completed: false },
-      { id: 'rt-22', dayOfWeek: 5, time: '15:00', task: 'Organização do Segundo Cérebro', completed: false },
-      { id: 'rt-23', dayOfWeek: 5, time: '18:00', task: 'Treino de Força / Academia', completed: false },
-
-      // Sábado (6)
-      { id: 'rt-24', dayOfWeek: 6, time: '08:00', task: 'Acordar sem pressa', completed: false },
-      { id: 'rt-25', dayOfWeek: 6, time: '09:00', task: 'Café da manhã especial', completed: false },
-      { id: 'rt-26', dayOfWeek: 6, time: '10:00', task: 'Atividades de lazer e natureza', completed: false },
-      { id: 'rt-27', dayOfWeek: 6, time: '16:00', task: 'Estudo pessoal livre', completed: false },
-
-      // Domingo (0)
-      { id: 'rt-28', dayOfWeek: 0, time: '08:30', task: 'Acordar e meditação', completed: false },
-      { id: 'rt-29', dayOfWeek: 0, time: '10:00', task: 'Revisão Semanal MBCplanner', completed: false },
-      { id: 'rt-30', dayOfWeek: 0, time: '16:00', task: 'Preparar marmitas e rotinas da semana', completed: false },
-      { id: 'rt-31', dayOfWeek: 0, time: '21:00', task: 'Higiene do sono', completed: false }
-    ];
+    return isDemoAccount() ? DEMO_ROUTINE : [];
   });
 
   const [calendarNotes, setCalendarNotes] = useState<CalendarNote[]>(() => {
@@ -990,44 +874,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_calendarNotes", e);
     }
-    return [
-      { 
-        id: 'cn-1', 
-        date: getTodayDateStr(), 
-        title: 'Check-in Geral MBCplanner', 
-        content: 'Fazer check in geral e revisar as notas das metas de vida.' 
-      },
-      { 
-        id: 'cn-2', 
-        date: (() => {
-          const d = new Date();
-          d.setDate(d.getDate() - 2);
-          return d.toISOString().split('T')[0];
-        })(), 
-        title: 'Revisão de Finanças Mensais', 
-        content: 'Analisar as contas do início do mês, planejar investimentos e aportes na corretora.' 
-      },
-      { 
-        id: 'cn-3', 
-        date: (() => {
-          const d = new Date();
-          d.setDate(d.getDate() - 4);
-          return d.toISOString().split('T')[0];
-        })(), 
-        title: 'Início do Protocolo de Foco', 
-        content: 'Primeiro dia de restrição total de dopamina barata e foco máximo no trabalho.' 
-      },
-      { 
-        id: 'cn-4', 
-        date: (() => {
-          const d = new Date();
-          d.setDate(d.getDate() + 1);
-          return d.toISOString().split('T')[0];
-        })(), 
-        title: 'Estudo de Arquitetura Limpa', 
-        content: 'Estudar os padrões de projeto de Software Architecture e implementar nas APIs.' 
-      }
-    ];
+    return isDemoAccount() ? getDemoCalendarNotes() : [];
   });
 
   const [monthlyReviews, setMonthlyReviews] = useState<MonthlyReview[]>(() => {
@@ -1040,26 +887,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_monthlyReviews", e);
     }
-    return [
-      {
-        id: 'mr-1',
-        year: 2026,
-        month: 6, // Julho (indexing is 0-11, so 6 is July)
-        oneSentence: 'Um mês focado em construir as bases do meu novo projeto e melhorar a rotina.',
-        memorableMoments: [
-          'Consegui completar os 30 dias de desafio físico ininterrupto.',
-          'Fechei o primeiro contrato de freela para criar a landing page.'
-        ],
-        learnings: [
-          'A consistência supera a intensidade no longo prazo.',
-          'Configurar rotas de backend com Node.js e Express não é tão complexo se planejado.'
-        ],
-        improvements: [
-          'Melhorar o horário de acordar aos fins de semana.',
-          'Manter a planilha de finanças sempre atualizada no dia do gasto.'
-        ]
-      }
-    ];
+    return isDemoAccount() ? DEMO_MONTHLY_REVIEWS : [];
   });
 
   const [weeklyReviews, setWeeklyReviews] = useState<WeeklyReview[]>(() => {
@@ -1072,26 +900,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_weeklyReviews", e);
     }
-    return [
-      {
-        id: 'wr-2026-28',
-        year: 2026,
-        weekNumber: 28,
-        oneSentence: 'Uma semana de grandes vitórias no desenvolvimento do app e consistência nos treinos.',
-        memorableMoments: [
-          'Integração bem-sucedida do banco de dados Firestore no MBCplanner.',
-          'Consegui treinar 5 vezes na semana, mantendo a dieta alinhada.'
-        ],
-        learnings: [
-          'Descanso adequado no meio da semana é fundamental para manter a produtividade alta na sexta.',
-          'Técnica Pomodoro funciona muito bem para sessões de Deep Work.'
-        ],
-        improvements: [
-          'Reduzir o tempo de tela após as 22h para melhorar o sono.',
-          'Organizar as finanças logo na segunda-feira pela manhã.'
-        ]
-      }
-    ];
+    return isDemoAccount() ? DEMO_WEEKLY_REVIEWS : [];
   });
 
   useEffect(() => {
@@ -1108,47 +917,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_yearly_books", e);
     }
-    return [
-      {
-        id: 'book-1',
-        year: 2026,
-        title: 'Hábitos Atômicos',
-        author: 'James Clear',
-        totalPages: 320,
-        pagesRead: 140,
-        status: 'lendo',
-        rating: 4,
-        review: 'Excelente livro sobre micro-hábitos e disciplina.',
-        startDate: '2026-01-02',
-        readingInterval: '02/01/2026 - Em andamento'
-      },
-      {
-        id: 'book-2',
-        year: 2026,
-        title: 'O Homem Mais Rico da Babilônia',
-        author: 'George S. Clason',
-        totalPages: 160,
-        pagesRead: 160,
-        status: 'lido',
-        rating: 5,
-        review: 'Leitura obrigatória sobre finanças e poupança.',
-        startDate: '2026-02-10',
-        endDate: '2026-02-25',
-        readingInterval: '10/02/2026 a 25/02/2026'
-      },
-      {
-        id: 'book-3',
-        year: 2026,
-        title: 'A Única Coisa',
-        author: 'Gary Keller',
-        totalPages: 240,
-        pagesRead: 0,
-        status: 'quero_ler',
-        rating: 0,
-        review: '',
-        readingInterval: 'A iniciar'
-      }
-    ];
+    return isDemoAccount() ? DEMO_BOOKS : [];
   });
 
   useEffect(() => {
@@ -1165,11 +934,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_futureEvents", e);
     }
-    return [
-      { id: 'fe-1', name: 'Viagem de Férias (Gramado)', date: '2026-08-15', tags: ['Viagem'] },
-      { id: 'fe-2', name: 'Exame de Certificação Cloud', date: '2026-09-10', tags: ['Estudos'] },
-      { id: 'fe-3', name: 'Casamento Lucas & Mari', date: '2026-10-24', tags: ['Família'] },
-    ];
+    return isDemoAccount() ? DEMO_FUTURE_EVENTS : [];
   });
 
   useEffect(() => {
@@ -1186,75 +951,12 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_habits", e);
     }
-    return [
-      {
-        id: 'hab-leitura-semanal',
-        name: 'Leitura semanal',
-        type: 'good',
-        category: 'Leitura',
-        frequency: 'Diário',
-        history: {},
-        createdAt: '2026-01-01'
-      },
-      {
-        id: 'hab-leitura-biblia',
-        name: 'Leitura da Bíblia',
-        type: 'good',
-        category: 'Espiritualidade',
-        frequency: 'Diário',
-        history: {},
-        createdAt: '2026-01-01'
-      },
-      {
-        id: 'hab-1',
-        name: 'Caminhada matinal',
-        type: 'good',
-        category: 'Saúde',
-        frequency: '3x na semana',
-        history: { '2026-07-11': true, '2026-07-12': true, '2026-07-14': true },
-        createdAt: '2026-07-01'
-      },
-      {
-        id: 'hab-2',
-        name: 'Academia',
-        type: 'good',
-        category: 'Exercício',
-        frequency: 'Personalizado',
-        history: { '2026-07-14': true },
-        createdAt: '2026-07-01'
-      },
-      {
-        id: 'hab-3',
-        name: 'Resolver palavra cruzada',
-        type: 'good',
-        category: 'Estudo',
-        frequency: 'Diário',
-        history: { '2026-07-11': true, '2026-07-12': true, '2026-07-13': true, '2026-07-14': true, '2026-07-15': true },
-        createdAt: '2026-07-01'
-      },
-      {
-        id: 'hab-4',
-        name: 'Comer doce após o almoço',
-        type: 'bad',
-        category: 'Saúde',
-        frequency: 'Diário',
-        history: { '2026-07-11': true, '2026-07-13': true },
-        createdAt: '2026-07-01'
-      },
-      {
-        id: 'hab-5',
-        name: 'Dormir tarde',
-        type: 'bad',
-        category: 'Saúde',
-        frequency: 'Diário',
-        history: { '2026-07-12': true, '2026-07-14': true, '2026-07-15': true, '2026-07-16': true },
-        createdAt: '2026-07-01'
-      }
-    ];
+    return isDemoAccount() ? DEMO_HABITS : [];
   });
 
-  // Guarantee Leitura semanal and Leitura da Bíblia are present
+  // Demo account keeps the starter reading habits; new accounts start empty
   useEffect(() => {
+    if (!isDemoAccount()) return;
     setHabits(prev => {
       let changed = false;
       const copy = [...prev];
@@ -1300,12 +1002,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_documents", e);
     }
-    return [
-      { id: 'doc-1', name: 'contrato_freelance_desenvolvimento.pdf', category: 'Contratos', date: '2026-07-09', size: '1.2 MB' },
-      { id: 'doc-2', name: 'comprovante_aluguel_julho.pdf', category: 'Financeiro', date: '2026-07-05', size: '340 KB' },
-      { id: 'doc-3', name: 'plano_de_estudos_segundo_cerebro.pdf', category: 'Estudos', date: '2026-07-01', size: '2.1 MB' },
-      { id: 'doc-4', name: 'certidao_quitacao_eleitoral.pdf', category: 'Pessoal', date: '2026-06-15', size: '150 KB' }
-    ];
+    return isDemoAccount() ? DEMO_DOCUMENTS : [];
   });
 
   const [notes, setNotes] = useState<Note[]>(() => {
@@ -1318,29 +1015,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_notes", e);
     }
-    return [
-      { 
-        id: 'n-1', 
-        title: 'Metas MBCplanner 2026', 
-        content: 'Organização geral das metas do ano:\n1. Disciplina inabalável com Alfredo.\n2. Evitar os gatilhos do Beto.\n3. Registro diário financeiro.', 
-        tags: ['Metas', 'MBC'], 
-        updatedAt: '10/07/2026' 
-      },
-      { 
-        id: 'n-2', 
-        title: 'Estudo de Finanças Pessoais', 
-        content: 'Anotações do livro "Pai Rico Pai Pobre" e estratégias de aportes mensais:\n- Pagar-se primeiro (guardar 20%).\n- Ativos vs Passivos.', 
-        tags: ['Estudos', 'Financeiro'], 
-        updatedAt: '09/07/2026' 
-      },
-      { 
-        id: 'n-3', 
-        title: 'Protocolo de Alta Performance', 
-        content: 'Regras de ouro:\n- Sem celular na primeira hora do dia.\n- Banho frio matinal para foco imediato.\n- Bloqueio total de redes sociais de 09:00 às 17:00.\n- Revisão diária à noite com reflexão Alfredo vs Beto.', 
-        tags: ['Rotina', 'Foco'], 
-        updatedAt: '08/07/2026' 
-      }
-    ];
+    return isDemoAccount() ? DEMO_NOTES : [];
   });
 
   const [areaImages, setAreaImages] = useState<Record<string, string>>(() => {
@@ -1358,15 +1033,6 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('mbc_area_images_v2', JSON.stringify(areaImages));
   }, [areaImages]);
-
-  const defaultCustomCards = [
-    { id: 'card-1', icon: 'Flame', emoji: 'Flame', title: 'PODER', imageUrl: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?q=80&w=600&auto=format&fit=crop' },
-    { id: 'card-2', icon: 'Dumbbell', emoji: 'Dumbbell', title: 'FORCE', imageUrl: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?q=80&w=600&auto=format&fit=crop' },
-    { id: 'card-3', icon: 'Mountain', emoji: 'Mountain', title: 'DISCIPLINE', imageUrl: 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?q=80&w=600&auto=format&fit=crop' },
-    { id: 'card-4', icon: 'Brain', emoji: 'Brain', title: 'STRATEGY', imageUrl: 'https://images.unsplash.com/photo-1529699211952-734e80c4d42b?q=80&w=600&auto=format&fit=crop' },
-    { id: 'card-5', icon: 'Feather', emoji: 'Feather', title: 'PEACE', imageUrl: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?q=80&w=600&auto=format&fit=crop' },
-    { id: 'card-6', icon: 'TrendingUp', emoji: 'TrendingUp', title: 'Prosperidade', imageUrl: 'https://images.unsplash.com/photo-1618042164219-62c820f10723?q=80&w=600&auto=format&fit=crop' }
-  ];
 
   const [customCards, setCustomCards] = useState<any[]>(() => {
     try {
@@ -1387,7 +1053,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse custom cards", e);
     }
-    return defaultCustomCards;
+    return isDemoAccount() ? DEMO_CUSTOM_CARDS : [];
   });
 
   useEffect(() => {
@@ -1403,7 +1069,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse life summary state", e);
     }
-    return mergeWithDefaults(defaultState);
+    return isDemoAccount() ? mergeWithDefaults(defaultState) : createEmptyLifeSummaryState();
   });
 
   useEffect(() => {
@@ -1417,21 +1083,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_grid_routine", e);
     }
-    const defaultGridRoutine: Record<string, { text: string; color?: string; startTime?: string; endTime?: string }> = {};
-    for (let d = 1; d <= 5; d++) {
-      defaultGridRoutine[`07:00-${d}`] = { text: 'Acordar+Café', color: 'teal', startTime: '07:00', endTime: '08:00' };
-      defaultGridRoutine[`08:00-${d}`] = { text: 'Deslocamento+Ler', color: 'red', startTime: '08:00', endTime: '09:00' };
-      defaultGridRoutine[`09:00-${d}`] = { text: 'Trabalho', color: 'plum', startTime: '09:00', endTime: '12:00' };
-      defaultGridRoutine[`12:00-${d}`] = { text: 'Almoço', color: 'brown', startTime: '12:00', endTime: '13:00' };
-      defaultGridRoutine[`13:00-${d}`] = { text: 'Trabalho', color: 'plum', startTime: '13:00', endTime: '18:00' };
-      defaultGridRoutine[`18:00-${d}`] = { text: 'Exercício', color: 'orange', startTime: '18:00', endTime: '19:00' };
-      defaultGridRoutine[`19:00-${d}`] = { text: 'Deslocamento+Ler', color: 'red', startTime: '19:00', endTime: '20:00' };
-      defaultGridRoutine[`20:00-${d}`] = { text: 'Freelance', color: 'gray', startTime: '20:00', endTime: '21:00' };
-      defaultGridRoutine[`21:00-${d}`] = { text: 'Diário', color: 'blue', startTime: '21:00', endTime: '22:00' };
-      defaultGridRoutine[`22:00-${d}`] = { text: 'Desligar telas', color: 'gray', startTime: '22:00', endTime: '23:00' };
-      defaultGridRoutine[`23:00-${d}`] = { text: 'Dormir', color: 'gray', startTime: '23:00', endTime: '24:00' };
-    }
-    return defaultGridRoutine;
+    return isDemoAccount() ? getDemoGridRoutine() : {};
   });
 
   useEffect(() => {
@@ -1465,12 +1117,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_bank_accounts", e);
     }
-    return [
-      { id: 'acc-1', name: 'Conta Corrente Itaú', bank: 'Itaú Unibanco', type: 'Conta Corrente', balance: 14250.80, color: '#ec4899', iconBg: 'bg-pink-500/10' },
-      { id: 'acc-2', name: 'Reserva Nubank', bank: 'Nu Pagamentos', type: 'Conta de Rendimento', balance: 32400.00, color: '#8b5cf6', iconBg: 'bg-purple-500/10' },
-      { id: 'acc-3', name: 'Conta Internacional Nomad', bank: 'Nomad Global', type: 'Dólar / Investimentos', balance: 5120.50, color: '#3b82f6', iconBg: 'bg-blue-500/10' },
-      { id: 'acc-4', name: 'Carteira Mercado Pago', bank: 'Mercado Pago', type: 'Carteira Digital', balance: 1850.30, color: '#06b6d4', iconBg: 'bg-cyan-500/10' }
-    ];
+    return isDemoAccount() ? DEMO_BANK_ACCOUNTS : [];
   });
   useEffect(() => {
     localStorage.setItem('mbc_bank_accounts', JSON.stringify(bankAccounts));
@@ -1483,11 +1130,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_credit_cards", e);
     }
-    return [
-      { id: 'card-1', name: 'Itaú Personnalité Visa Infinite', bank: 'Itaú Unibanco', last4: '8842', brand: 'Visa', usedLimit: 4850.20, totalLimit: 35000.00, closingDay: 28, dueDay: 5, color: '#ec4899' },
-      { id: 'card-2', name: 'Nubank Ultravioleta', bank: 'Nubank', last4: '4192', brand: 'Mastercard', usedLimit: 2150.90, totalLimit: 20000.00, closingDay: 15, dueDay: 22, color: '#8b5cf6' },
-      { id: 'card-3', name: 'Inter Black Mastercard', bank: 'Banco Inter', last4: '1234', brand: 'Mastercard', usedLimit: 1200.00, totalLimit: 15000.00, closingDay: 5, dueDay: 12, color: '#d97706' }
-    ];
+    return isDemoAccount() ? DEMO_CREDIT_CARDS : [];
   });
   useEffect(() => {
     localStorage.setItem('mbc_credit_cards', JSON.stringify(creditCards));
@@ -1500,11 +1143,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_debt_items", e);
     }
-    return [
-      { id: 'debt-1', name: 'Financiamento Imobiliário', creditor: 'Caixa Econômica Federal', totalAmount: 185000, remainingAmount: 142000, monthlyPayment: 1850, interestRate: 0.75, dueDate: '2026-08-10', category: 'Imóvel', notes: 'Taxa TR + 8.5% a.a. Amortização SAC.' },
-      { id: 'debt-2', name: 'Consórcio Automotivo', creditor: 'Porto Seguro', totalAmount: 45000, remainingAmount: 18200, monthlyPayment: 920, interestRate: 0.15, dueDate: '2026-08-15', category: 'Veículo', notes: 'Faltam 20 parcelas de 80.' },
-      { id: 'debt-3', name: 'Empréstimo Pessoal', creditor: 'Banco Itaú', totalAmount: 15000, remainingAmount: 4800, monthlyPayment: 680, interestRate: 1.85, dueDate: '2026-08-20', category: 'Empréstimo', notes: 'Taxa pré-fixada. Quitar com amortização antecipada.' }
-    ];
+    return isDemoAccount() ? DEMO_DEBT_ITEMS : [];
   });
   useEffect(() => {
     localStorage.setItem('mbc_debt_items', JSON.stringify(debtItems));
@@ -1517,14 +1156,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_budget_limits_v2", e);
     }
-    return [
-      { id: 'b-1', category: 'Moradia', amount: 3500, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
-      { id: 'b-2', category: 'Alimentação', amount: 2200, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
-      { id: 'b-3', category: 'Transporte', amount: 1200, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
-      { id: 'b-4', category: 'Lazer & Estilo de Vida', amount: 1500, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
-      { id: 'b-5', category: 'Saúde & Bem-estar', amount: 800, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
-      { id: 'b-6', category: 'Outros', amount: 500, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' }
-    ];
+    return isDemoAccount() ? DEMO_BUDGET_LIMITS : [];
   });
   useEffect(() => {
     localStorage.setItem('mbc_budget_limits_v2', JSON.stringify(budgetLimits));
@@ -1550,11 +1182,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse meu_foco_investment_transactions", e);
     }
-    return [
-      { id: 'it-1', date: '2026-01-10', type: 'deposit', assetTicker: 'CDB', amount: 5000, totalValue: 5000, notes: 'Aporte inicial Tesouro/CDB' },
-      { id: 'it-2', date: '2026-02-05', type: 'deposit', assetTicker: 'IVVB11', amount: 3000, totalValue: 3000, notes: 'Aporte mensal S&P 500' },
-      { id: 'it-3', date: '2026-03-12', type: 'yield', assetTicker: 'HGLG11', amount: 180, totalValue: 180, notes: 'Dividendos recebidos FIIs' }
-    ];
+    return isDemoAccount() ? DEMO_INVESTMENT_TRANSACTIONS : [];
   });
   useEffect(() => {
     localStorage.setItem('meu_foco_investment_transactions', JSON.stringify(investmentTransactions));
@@ -1570,7 +1198,7 @@ export default function App() {
     } catch (e) {
       console.error("Failed to parse mbc_vision_board_cards_v1", e);
     }
-    return DEFAULT_VISION_BOARD_CARDS;
+    return isDemoAccount() ? DEFAULT_VISION_BOARD_CARDS : [];
   });
   useEffect(() => {
     localStorage.setItem('mbc_vision_board_cards_v1', JSON.stringify(visionBoardCards));
@@ -1683,14 +1311,14 @@ export default function App() {
   const [targetReviewRequest, setTargetReviewRequest] = useState<{ type: 'weekly' | 'monthly'; year?: number; weekNumber?: number; month?: number; timestamp: number } | null>(null);
 
   const [userBio, setUserBio] = useState<string>(() => {
-    return localStorage.getItem('mbc_userBio') || 'Construindo um império de disciplina diária. Foco na jornada e maestria contínua.';
+    return localStorage.getItem('mbc_userBio') || (isDemoAccount() ? 'Construindo um império de disciplina diária. Foco na jornada e maestria contínua.' : '');
   });
   useEffect(() => {
     localStorage.setItem('mbc_userBio', userBio);
   }, [userBio]);
 
   const [userArchetype, setUserArchetype] = useState<string>(() => {
-    return localStorage.getItem('mbc_userArchetype') || 'Estrategista & Construtor';
+    return localStorage.getItem('mbc_userArchetype') || (isDemoAccount() ? 'Estrategista & Construtor' : '');
   });
   useEffect(() => {
     localStorage.setItem('mbc_userArchetype', userArchetype);
@@ -3524,8 +3152,20 @@ export default function App() {
       await connectSyncKey(user.syncKey);
     }
 
-    if (user.provider === 'test' && dailyTasks.length === 0 && goals.length === 0) {
-      loadDemoData();
+    if (user.provider === 'test' && !localStorage.getItem('mbc_has_seeded_test_v1')) {
+      const readLocalArrayLength = (key: string) => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+          return Array.isArray(parsed) ? parsed.length : 0;
+        } catch {
+          return 0;
+        }
+      };
+      const hasExistingDemoData = readLocalArrayLength('mbc_dailyTasks') > 0 || readLocalArrayLength('mbc_goals') > 0;
+      if (!hasExistingDemoData) {
+        loadDemoData();
+        localStorage.setItem('mbc_has_seeded_test_v1', 'true');
+      }
     }
 
     setIsUnlockLoading(false);
@@ -3817,11 +3457,13 @@ export default function App() {
   useEffect(() => {
     if (currentUser?.provider !== 'test') return;
     const isFirstTestSeed = !localStorage.getItem('mbc_has_seeded_test_v1');
-    if (isFirstTestSeed) {
+    if (isFirstTestSeed && dailyTasks.length === 0 && goals.length === 0) {
       loadDemoData();
       localStorage.setItem('mbc_has_seeded_test_v1', 'true');
     }
   }, [currentUser?.provider]);
+
+  // New accounts must never inherit placeholder data from legacy demo seeding.
 
   // --- Auto-fill from Google Profile on Mount if defaults are active ---
   useEffect(() => {
@@ -3930,220 +3572,91 @@ export default function App() {
     });
   };
 
-  // --- Content Seeder for Demo Content ---
+  // --- Content Seeder for Demo Content (Test/Demo account only) ---
   const loadDemoData = () => {
-    const demoDailyTasks: DailyTask[] = [
-      { id: 'dt-1', text: 'Limpar a mente e meditar por 15 minutos', completed: false, xpReward: 10, category: 'O Básico' },
-      { id: 'dt-2', text: 'Treino de alta intensidade na academia', completed: false, xpReward: 10, category: 'O Básico' },
-      { id: 'dt-3', text: 'Leitura de 10 páginas de livro de desenvolvimento', completed: false, xpReward: 10, category: 'Segundo Cérebro' },
-      { id: 'dt-4', text: 'Revisar as metas e projetos da semana', completed: false, xpReward: 10, category: 'Metas' },
-      { id: 'dt-5', text: 'Registrar despesas e receitas diárias', completed: false, xpReward: 10, category: 'Canalização' }
-    ];
+    const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 
-    const demoGoals: Goal[] = [
-      { 
-        id: 'g-1', 
-        title: 'Dominar Desenvolvimento Full Stack', 
-        actionsDone: 4, 
-        actionsTotal: 10, 
-        completed: false, 
-        xpReward: 100,
-        area: 'Carreira',
-        createdAt: '2026-07-01',
-        deadline: '2026-12-31',
-        notes: [
-          { id: 'n-g1-1', date: '2026-07-02', text: 'Instalei o Node.js e iniciei estudos do Express.' },
-          { id: 'n-g1-2', date: '2026-07-05', text: 'Configurei banco de dados básico e as primeiras rotas.' }
-        ]
-      },
-      { 
-        id: 'g-2', 
-        title: 'Ler 12 livros de alta performance este ano', 
-        actionsDone: 3, 
-        actionsTotal: 12, 
-        completed: false, 
-        xpReward: 100,
-        area: 'Hobbies',
-        createdAt: '2026-07-02',
-        deadline: '2026-12-31',
-        notes: [
-          { id: 'n-g2-1', date: '2026-07-04', text: 'Terminei a leitura do livro "Hábitos Atômicos" de James Clear.' }
-        ]
-      },
-      { 
-        id: 'g-3', 
-        title: 'Faturar R$ 5.000 com freelas extras', 
-        actionsDone: 3, 
-        actionsTotal: 5, 
-        completed: false, 
-        xpReward: 100,
-        area: 'Financeiro',
-        createdAt: '2026-07-03',
-        deadline: '2026-09-30',
-        notes: [
-          { id: 'n-g3-1', date: '2026-07-06', text: 'Fechei o primeiro contrato de freela de landing page!' }
-        ]
-      },
-      { 
-        id: 'g-4', 
-        title: 'Desafio Físico de 30 Dias Ininterruptos', 
-        actionsDone: 30, 
-        actionsTotal: 30, 
-        completed: true, 
-        xpReward: 100,
-        area: 'Físico',
-        createdAt: '2026-06-12',
-        completedAt: '2026-07-12',
-        notes: [
-          { id: 'n-g4-1', date: '2026-06-15', text: 'Primeiros 3 dias de cardio concluídos sem falhar.' },
-          { id: 'n-g4-2', date: '2026-07-12', text: 'Desafio completo! 30 dias ininterruptos de treino extremo.' }
-        ]
-      }
-    ];
-
-    const demoFinances: FinanceEntry[] = [
-      { id: 'f-1', type: 'income', amount: 4500.00, category: 'Salário', description: 'Salário Tech Dev', date: getTodayDateStr() },
-      { id: 'f-2', type: 'income', amount: 1200.00, category: 'Freelance', description: 'Criação de Landing Page', date: getTodayDateStr() },
-      { id: 'f-3', type: 'expense', amount: 1800.00, category: 'Moradia', description: 'Aluguel & Condomínio', date: getTodayDateStr() },
-      { id: 'f-4', type: 'expense', amount: 350.00, category: 'Alimentação', description: 'Supermercado Semanal', date: getTodayDateStr() },
-      { id: 'f-5', type: 'expense', amount: 29.90, category: 'Assinaturas', description: 'MBCplanner Premium', date: getTodayDateStr() },
-      { id: 'f-6', type: 'expense', amount: 119.00, category: 'Lazer', description: 'Mensalidade Academia', date: getTodayDateStr() }
-    ];
-
-    const demoRoutine: RoutineItem[] = [
-      // Segunda-feira (1)
-      { id: 'rt-1', dayOfWeek: 1, time: '07:00', task: 'Acordar, luz solar e copo d\'água', completed: true },
-      { id: 'rt-2', dayOfWeek: 1, time: '07:30', task: 'Leitura matinal (15 min)', completed: true },
-      { id: 'rt-3', dayOfWeek: 1, time: '08:00', task: 'Planejamento diário MBC', completed: true },
-      { id: 'rt-4', dayOfWeek: 1, time: '09:00', task: 'Deep Work - Foco inabalável', completed: false },
-      { id: 'rt-5', dayOfWeek: 1, time: '14:00', task: 'Estudos / Cursos online', completed: false },
-      { id: 'rt-6', dayOfWeek: 1, time: '18:00', task: 'Treino de Força / Academia', completed: false },
-
-      // Terça-feira (2)
-      { id: 'rt-7', dayOfWeek: 2, time: '07:00', task: 'Acordar, luz solar e hidratação', completed: false },
-      { id: 'rt-8', dayOfWeek: 2, time: '07:30', task: 'Meditação transcendental', completed: false },
-      { id: 'rt-9', dayOfWeek: 2, time: '09:00', task: 'Deep Work - Projetos Principais', completed: false },
-      { id: 'rt-10', dayOfWeek: 2, time: '18:00', task: 'Corrida ao ar livre', completed: false },
-
-      // Quarta-feira (3)
-      { id: 'rt-11', dayOfWeek: 3, time: '07:00', task: 'Acordar e café da manhã leve', completed: false },
-      { id: 'rt-12', dayOfWeek: 3, time: '07:30', task: 'Escrita livre / Diário matinal', completed: false },
-      { id: 'rt-13', dayOfWeek: 3, time: '09:00', task: 'Reuniões de Alinhamento e Foco', completed: false },
-      { id: 'rt-14', dayOfWeek: 3, time: '18:00', task: 'Treino de Força / Academia', completed: false },
-
-      // Quinta-feira (4)
-      { id: 'rt-15', dayOfWeek: 4, time: '07:00', task: 'Acordar e Alongamento leve', completed: false },
-      { id: 'rt-16', dayOfWeek: 4, time: '07:30', task: 'Revisão de anotações e metas', completed: false },
-      { id: 'rt-17', dayOfWeek: 4, time: '09:00', task: 'Deep Work - Escrita e código', completed: false },
-      { id: 'rt-18', dayOfWeek: 4, time: '18:00', task: 'Cardio de alta intensidade', completed: false },
-
-      // Sexta-feira (5)
-      { id: 'rt-19', dayOfWeek: 5, time: '07:00', task: 'Acordar, luz solar e copo d\'água', completed: true },
-      { id: 'rt-20', dayOfWeek: 5, time: '07:30', task: 'Visualização de objetivos', completed: true },
-      { id: 'rt-21', dayOfWeek: 5, time: '09:00', task: 'Deep Work - Finalizar tarefas semanais', completed: false },
-      { id: 'rt-22', dayOfWeek: 5, time: '15:00', task: 'Organização do Segundo Cérebro', completed: false },
-      { id: 'rt-23', dayOfWeek: 5, time: '18:00', task: 'Treino de Força / Academia', completed: false },
-
-      // Sábado (6)
-      { id: 'rt-24', dayOfWeek: 6, time: '08:00', task: 'Acordar sem pressa', completed: false },
-      { id: 'rt-25', dayOfWeek: 6, time: '09:00', task: 'Café da manhã especial', completed: false },
-      { id: 'rt-26', dayOfWeek: 6, time: '10:00', task: 'Atividades de lazer e natureza', completed: false },
-      { id: 'rt-27', dayOfWeek: 6, time: '16:00', task: 'Estudo pessoal livre', completed: false },
-
-      // Domingo (0)
-      { id: 'rt-28', dayOfWeek: 0, time: '08:30', task: 'Acordar e meditação', completed: false },
-      { id: 'rt-29', dayOfWeek: 0, time: '10:00', task: 'Revisão Semanal MBCplanner', completed: false },
-      { id: 'rt-30', dayOfWeek: 0, time: '16:00', task: 'Preparar marmitas e rotinas da semana', completed: false },
-      { id: 'rt-31', dayOfWeek: 0, time: '21:00', task: 'Higiene do sono', completed: false }
-    ];
-
-    const demoCalendarNotes: CalendarNote[] = [
-      { 
-        id: 'cn-1', 
-        date: getTodayDateStr(), 
-        title: 'Check-in Geral MBCplanner', 
-        content: 'Fazer check in geral e revisar as notas das metas de vida.' 
-      },
-      { 
-        id: 'cn-2', 
-        date: (() => {
-          const d = new Date();
-          d.setDate(d.getDate() - 2);
-          return d.toISOString().split('T')[0];
-        })(), 
-        title: 'Revisão de Finanças Mensais', 
-        content: 'Analisar as contas do início do mês, planejar investimentos e aportes na corretora.' 
-      },
-      { 
-        id: 'cn-3', 
-        date: (() => {
-          const d = new Date();
-          d.setDate(d.getDate() - 4);
-          return d.toISOString().split('T')[0];
-        })(), 
-        title: 'Início do Protocolo de Foco', 
-        content: 'Primeiro dia de restrição total de dopamina barata e foco máximo no trabalho.' 
-      },
-      { 
-        id: 'cn-4', 
-        date: (() => {
-          const d = new Date();
-          d.setDate(d.getDate() + 1);
-          return d.toISOString().split('T')[0];
-        })(), 
-        title: 'Estudo de Arquitetura Limpa', 
-        content: 'Estudar os padrões de projeto de Software Architecture e implementar nas APIs.' 
-      }
-    ];
-
-    const demoDocuments: ArchivedDocument[] = [
-      { id: 'doc-1', name: 'contrato_freelance_desenvolvimento.pdf', category: 'Contratos', date: '2026-07-09', size: '1.2 MB' },
-      { id: 'doc-2', name: 'comprovante_aluguel_julho.pdf', category: 'Financeiro', date: '2026-07-05', size: '340 KB' },
-      { id: 'doc-3', name: 'plano_de_estudos_segundo_cerebro.pdf', category: 'Estudos', date: '2026-07-01', size: '2.1 MB' },
-      { id: 'doc-4', name: 'certidao_quitacao_eleitoral.pdf', category: 'Pessoal', date: '2026-06-15', size: '150 KB' }
-    ];
-
-    const demoNotes: Note[] = [
-      { 
-        id: 'n-1', 
-        title: 'Metas MBCplanner 2026', 
-        content: 'Organização geral das metas do ano:\n1. Disciplina inabalável com Alfredo.\n2. Evitar os gatilhos do Beto.\n3. Registro diário financeiro.', 
-        tags: ['Metas', 'MBC'], 
-        updatedAt: '10/07/2026' 
-      },
-      { 
-        id: 'n-2', 
-        title: 'Estudo de Finanças Pessoais', 
-        content: 'Anotações do livro "Pai Rico Pai Pobre" e estratégias de aportes mensais:\n- Pagar-se primeiro (guardar 20%).\n- Ativos vs Passivos.', 
-        tags: ['Estudos', 'Financeiro'], 
-        updatedAt: '09/07/2026' 
-      },
-      { 
-        id: 'n-3', 
-        title: 'Protocolo de Alta Performance', 
-        content: 'Regras de ouro:\n- Sem celular na primeira hora do dia.\n- Banho frio matinal para foco imediato.\n- Bloqueio total de redes sociais de 09:00 às 17:00.\n- Revisão diária à noite com reflexão Alfredo vs Beto.', 
-        tags: ['Rotina', 'Foco'], 
-        updatedAt: '08/07/2026' 
-      }
-    ];
+    const demoDailyTasks: DailyTask[] = clone(DEMO_DAILY_TASKS);
+    const demoGoals: Goal[] = clone(DEMO_GOALS);
+    const demoTimelines: TimelineGoal[] = clone(DEMO_TIMELINES);
+    const demoFinances: FinanceEntry[] = getDemoFinances();
+    const demoRoutine: RoutineItem[] = clone(DEMO_ROUTINE);
+    const demoCalendarNotes: CalendarNote[] = getDemoCalendarNotes();
+    const demoMonthlyReviews: MonthlyReview[] = clone(DEMO_MONTHLY_REVIEWS);
+    const demoWeeklyReviews: WeeklyReview[] = clone(DEMO_WEEKLY_REVIEWS);
+    const demoBooks: YearlyBook[] = clone(DEMO_BOOKS);
+    const demoFutureEvents: FutureEvent[] = clone(DEMO_FUTURE_EVENTS);
+    const demoHabits: Habit[] = clone(DEMO_HABITS);
+    const demoDocuments: ArchivedDocument[] = clone(DEMO_DOCUMENTS);
+    const demoNotes: Note[] = clone(DEMO_NOTES);
+    const demoReminders: QuickReminder[] = getDemoReminders();
+    const demoBookTracker = getDemoBookTracker();
+    const demoBibleTracker = getDemoBibleTracker();
+    const demoBankAccounts: BankAccount[] = clone(DEMO_BANK_ACCOUNTS);
+    const demoCreditCards: CreditCardItem[] = clone(DEMO_CREDIT_CARDS);
+    const demoDebtItems: DebtItem[] = clone(DEMO_DEBT_ITEMS);
+    const demoBudgetLimits: BudgetLimit[] = clone(DEMO_BUDGET_LIMITS);
+    const demoInvestmentTransactions: InvestmentTransaction[] = clone(DEMO_INVESTMENT_TRANSACTIONS);
+    const demoVisionBoardCards: VisionBoardCard[] = clone(DEFAULT_VISION_BOARD_CARDS);
+    const demoCustomCards = clone(DEMO_CUSTOM_CARDS);
+    const demoGridRoutine = getDemoGridRoutine();
+    const demoLifeSummary = mergeWithDefaults(defaultState);
 
     setDailyTasks(demoDailyTasks);
     setGoals(demoGoals);
+    setTimelines(demoTimelines);
     setFinances(demoFinances);
     setRoutine(demoRoutine);
     setCalendarNotes(demoCalendarNotes);
+    setMonthlyReviews(demoMonthlyReviews);
+    setWeeklyReviews(demoWeeklyReviews);
     setDocuments(demoDocuments);
     setNotes(demoNotes);
+    setBooks(demoBooks);
+    setFutureEvents(demoFutureEvents);
+    setHabits(demoHabits);
+    setReminders(demoReminders);
+    setBookTracker(demoBookTracker);
+    setBibleTracker(demoBibleTracker);
+    setBankAccounts(demoBankAccounts);
+    setCreditCards(demoCreditCards);
+    setDebtItems(demoDebtItems);
+    setBudgetLimits(demoBudgetLimits);
+    setInvestmentTransactions(demoInvestmentTransactions);
+    setVisionBoardCards(demoVisionBoardCards);
+    setCustomCards(demoCustomCards);
+    setGridRoutine(demoGridRoutine);
+    setLifeSummary(demoLifeSummary);
+    setXpTotal(985);
+    setStreak(4);
 
     localStorage.setItem('mbc_dailyTasks', JSON.stringify(demoDailyTasks));
     localStorage.setItem('mbc_goals', JSON.stringify(demoGoals));
+    localStorage.setItem('mbc_timelines', JSON.stringify(demoTimelines));
     localStorage.setItem('mbc_finances', JSON.stringify(demoFinances));
     localStorage.setItem('mbc_routine', JSON.stringify(demoRoutine));
     localStorage.setItem('mbc_calendarNotes', JSON.stringify(demoCalendarNotes));
+    localStorage.setItem('mbc_monthlyReviews', JSON.stringify(demoMonthlyReviews));
+    localStorage.setItem('mbc_weeklyReviews', JSON.stringify(demoWeeklyReviews));
     localStorage.setItem('mbc_documents', JSON.stringify(demoDocuments));
     localStorage.setItem('mbc_notes', JSON.stringify(demoNotes));
-
-    addXp(150); // Reward substantial XP for initialization
+    localStorage.setItem('mbc_yearly_books', JSON.stringify(demoBooks));
+    localStorage.setItem('mbc_futureEvents', JSON.stringify(demoFutureEvents));
+    localStorage.setItem('mbc_habits', JSON.stringify(demoHabits));
+    localStorage.setItem('mbc_reminders', JSON.stringify(demoReminders));
+    localStorage.setItem('mbc_bookTracker', JSON.stringify(demoBookTracker));
+    localStorage.setItem('mbc_bibleTracker', JSON.stringify(demoBibleTracker));
+    localStorage.setItem('mbc_bank_accounts', JSON.stringify(demoBankAccounts));
+    localStorage.setItem('mbc_credit_cards', JSON.stringify(demoCreditCards));
+    localStorage.setItem('mbc_debt_items', JSON.stringify(demoDebtItems));
+    localStorage.setItem('mbc_budget_limits_v2', JSON.stringify(demoBudgetLimits));
+    localStorage.setItem('meu_foco_investment_transactions', JSON.stringify(demoInvestmentTransactions));
+    localStorage.setItem('mbc_vision_board_cards_v1', JSON.stringify(demoVisionBoardCards));
+    localStorage.setItem('dashboard_custom_cards', JSON.stringify(demoCustomCards));
+    localStorage.setItem('mbc_grid_routine', JSON.stringify(demoGridRoutine));
+    localStorage.setItem('mbc_life_summary_v1', JSON.stringify(demoLifeSummary));
+    localStorage.setItem('mbc_xpTotal', '985');
+    localStorage.setItem('mbc_streak', '4');
   };
 
   // --- Content Tab Router ---
@@ -4640,7 +4153,27 @@ export default function App() {
         onUnlock={() => {
           setIsAppLocked(false);
           setIsUnlockLoading(false);
+          setIsSyncLoading(isNativePlatform());
+        }}
+      />
+    );
+  }
+
+  // Loading screen is always shown first on the Android app and whenever data is syncing.
+  if (isSyncLoading) {
+    return (
+      <AppLoadingScreen 
+        userName={userName}
+        userPhoto={userPhoto}
+        loadingScreenVerticalImage={loadingScreenVerticalImage}
+        loadingScreenHorizontalImage={loadingScreenHorizontalImage}
+        syncStatus={syncStatus}
+        isUnlockFlow={isUnlockLoading}
+        ready={nativeBootReady}
+        minDurationMs={isNativePlatform() ? 1100 : 1400}
+        onComplete={() => {
           setIsSyncLoading(false);
+          setIsUnlockLoading(false);
         }}
       />
     );
@@ -4656,25 +4189,6 @@ export default function App() {
           onSuccess={handleAuthSuccess} 
         />
       </div>
-    );
-  }
-
-  // If in brief synchronization / loading state (after unlock or initial startup)
-  if (isSyncLoading) {
-    return (
-      <AppLoadingScreen 
-        userName={userName}
-        userPhoto={userPhoto}
-        loadingScreenVerticalImage={loadingScreenVerticalImage}
-        loadingScreenHorizontalImage={loadingScreenHorizontalImage}
-        syncStatus={syncStatus}
-        isUnlockFlow={isUnlockLoading}
-        minDurationMs={isNativePlatform() ? 950 : 1400}
-        onComplete={() => {
-          setIsSyncLoading(false);
-          setIsUnlockLoading(false);
-        }}
-      />
     );
   }
 

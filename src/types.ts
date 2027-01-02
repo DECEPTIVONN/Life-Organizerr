@@ -38,6 +38,8 @@ export interface BookTracker {
   deadlineDays: number;
   pagesRead: number;
   startedDate?: string;
+  dailyPagesGoal?: number;
+  showInDailyMissions?: boolean;
   history?: { date: string; pagesReadToday: number; dailyTarget: number }[];
 }
 
@@ -45,6 +47,8 @@ export interface BibleTracker {
   vezesNoAno?: number;
   capitulosPorDia?: number;
   capitulosJaLidos: number;
+  dailyPagesGoal?: number;
+  showInDailyMissions?: boolean;
   chaptersReadToday?: number; // tracker for current day
   lastReadDate?: string; // tracker for current day
   history?: { date: string; chaptersReadToday: number; dailyTarget: number }[];
@@ -380,41 +384,6 @@ export interface CustomCard {
   imageUrl: string;
   icon?: string;
   emoji?: string;
-}
-
-export interface AgentMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp: string;
-}
-
-export interface AgentConversation {
-  id: string;
-  title: string;
-  createdAt: string;
-  updatedAt: string;
-  messages: AgentMessage[];
-  isAutomatedPrompt?: boolean;
-  automatedPromptId?: string;
-}
-
-export interface AutoPromptSchedule {
-  id: string;
-  title?: string;
-  prompt: string;
-  rawInput?: string;
-  date: string; // YYYY-MM-DD
-  time: string; // HH:mm
-  recurrence: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
-  active: boolean;
-  lastRunAt?: string;
-  nextRunAt?: string;
-  runCount: number;
-  createdAt: string;
-  category?: string;
-  lastResponse?: string;
-  lastError?: string;
 }
 
 

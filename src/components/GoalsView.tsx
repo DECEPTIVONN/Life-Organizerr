@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { 
   Target, 
   Plus, 
@@ -192,7 +193,7 @@ export default function GoalsView({
     } catch (e) {
       console.error('Failed to load vision board cards:', e);
     }
-    return DEFAULT_VISION_BOARD_CARDS;
+    return isDemoAccount() ? DEFAULT_VISION_BOARD_CARDS : [];
   });
 
   const visionBoardCards = propVisionBoardCards !== undefined ? propVisionBoardCards : localVisionBoardCards;

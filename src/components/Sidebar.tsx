@@ -99,7 +99,7 @@ function Sidebar({
   syncStatus,
   connectSyncKey,
   disconnectSync,
-  userName = 'Nando',
+  userName = '',
   userPhoto = 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=100',
   onLockApp,
   appLockEnabled = false,

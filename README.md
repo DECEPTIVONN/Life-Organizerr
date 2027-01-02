@@ -10,12 +10,12 @@ O projeto roda como **PWA/web** e como **aplicativo Android nativo (APK)** const
 
 ## Download do APK
 
-O APK mais recente é publicado automaticamente na release contínua [`android-latest`](https://github.com/DECEPTIVONN/Life-Organizerr/releases/tag/android-latest):
+O APK mais recente é publicado automaticamente na release contínua [`android-latest`](https://github.com/DECEPTIVONN/Life-Organizer-APK/releases/tag/android-latest) do repositório público [`DECEPTIVONN/Life-Organizer-APK`](https://github.com/DECEPTIVONN/Life-Organizer-APK):
 
-- **APK direto:** <https://github.com/DECEPTIVONN/Life-Organizerr/releases/download/android-latest/planner-latest.apk>
-- **Página de releases:** <https://github.com/DECEPTIVONN/Life-Organizerr/releases>
+- **APK direto:** <https://github.com/DECEPTIVONN/Life-Organizer-APK/releases/download/android-latest/planner-latest.apk>
+- **Página de releases:** <https://github.com/DECEPTIVONN/Life-Organizer-APK/releases>
 
-Cada push na `main`, tag `v*` ou execução manual gera um novo APK assinado e atualiza essa release. Pushes em outros branches geram apenas o artifact do workflow, sem publicar para os usuários.
+O código-fonte permanece neste repositório privado. Cada push na `main`, tag `v*` ou execução manual dispara o workflow do repositório público (`repository_dispatch`), que compila o APK assinado e atualiza a release `android-latest`. O workflow público também pode ser executado manualmente em **Actions → Build Android APK**.
 
 ---
 
@@ -54,11 +54,11 @@ Cada push na `main`, tag `v*` ou execução manual gera um novo APK assinado e a
 
 ## Atualização automática do APK
 
-1. O GitHub Actions compila o APK assinado e atualiza a release `android-latest` (somente `main`, tags `v*` ou execução manual) com:
+1. O GitHub Actions do repositório público `DECEPTIVONN/Life-Organizer-APK` compila o APK assinado e atualiza a release `android-latest` com:
    - `planner-latest.apk`
    - `version.json` (inclui `sha256` do APK)
    - um marcador `PLANNER_UPDATE_JSON` no corpo da release (fonte lida pelo app).
-2. O app Android, ao abrir, ao voltar para o primeiro plano e a cada 6 horas, consulta a API pública do GitHub (`repos/DECEPTIVONN/Life-Organizerr/releases/tags/android-latest`).
+2. O app Android, ao abrir, ao voltar para o primeiro plano e a cada 6 horas, consulta a API pública do GitHub (`repos/DECEPTIVONN/Life-Organizer-APK/releases/tags/android-latest`).
 3. Se o `versionCode` remoto for maior que o instalado, o app **baixa o APK automaticamente** pelo `DownloadManager`.
 4. Antes de liberar a instalação, o plugin nativo confere o **SHA-256** do arquivo baixado, o `applicationId`, o certificado de assinatura igual ao do app instalado e se a versão é mais nova. Em caso de divergência, a instalação é bloqueada.
 5. Um aviso global e a tela **Configurações → Notificações → Atualizações do Aplicativo** mostram o progresso e o botão **Instalar**. O Android pede confirmação do sistema.
@@ -126,20 +126,24 @@ Se trocar a keystore, usuários com o APK antigo precisam desinstalar antes de i
 
 ## Workflow do GitHub Actions
 
-Arquivo: [`.github/workflows/android.yml`](.github/workflows/android.yml)
+Arquivos:
 
-- Dispara em **todo push** (qualquer branch), tags `v*` e manualmente (`workflow_dispatch`).
+- [`.github/workflows/android.yml`](.github/workflows/android.yml) (este repositório): dispara o build no repositório público em push na `main`, tags `v*` ou execução manual, usando o secret `APK_REPO_DISPATCH_TOKEN`.
+- [`.github/workflows/android.yml`](https://github.com/DECEPTIVONN/Life-Organizer-APK/blob/main/.github/workflows/android.yml) (repositório público `Life-Organizer-APK`): faz checkout deste repositório privado com `SOURCE_REPO_TOKEN`, compila, assina, valida e publica a release contínua `android-latest`.
+
+Etapas do workflow público:
+
+- Aceita `workflow_dispatch` (com `source_ref`) e `repository_dispatch` (`build-apk`).
 - As actions são fixadas por commit SHA e o job tem `timeout-minutes: 30`.
 - Instala Node 22, Java 21, Android SDK 36 e dependências do `package-lock.json`.
 - Roda `npm run lint` e `npm run media:check` antes do build.
 - Gera os assets web (`vite build`) e sincroniza o projeto Capacitor (`cap sync android`).
-- Calcula `versionCode` **monotônico**: usa o maior valor entre `1000 + número da execução` e o último `versionCode` publicado na release + 1, evitando regressão se o workflow ou o número de execução reiniciar. `versionName = <versão do package.json>.<execução>`.
-- Restaura a keystore dos secrets (ou gera uma temporária apenas para branches sem release).
+- Calcula `versionCode` **monotônico**: usa o maior valor entre `100000 + número da execução` e o último `versionCode` publicado na release + 1, mantendo-se acima das builds antigas do repositório privado. `versionName = <versão do package.json>.<1000 + execução>`.
+- Restaura a keystore dos secrets do repositório público e falha se `PLANNER_KEYSTORE_BASE64` estiver ausente.
 - Compila e assina o APK release (`assembleRelease`).
 - **Valida o APK no CI**: `apksigner verify` e `aapt dump badging` conferem assinatura, `applicationId`, `versionCode` e `versionName`; o workflow falha se algo divergir.
 - Gera `version.json`, corpo da release e marcador `PLANNER_UPDATE_JSON` com o `sha256` do APK, e valida o marcador contra o arquivo antes de publicar.
-- Publica o APK como artifact da execução em qualquer branch.
-- Atualiza a release contínua `android-latest` somente em `main`, tags `v*` ou execução manual.
+- Publica o APK como artifact da execução e atualiza a release contínua `android-latest` no repositório público.
 
 ### CI, segurança e manutenção
 
@@ -167,7 +171,7 @@ api/                     Endpoints Express (Web Push, segurança, calendário)
 scripts/                 Verificação de mídia e scripts de apoio
 public/                  Assets PWA e service worker
 android/                 Projeto Android Capacitor (MainActivity + AppUpdaterPlugin nativo com verificação de SHA-256/assinatura)
-.github/workflows/       CI que gera e publica o APK
+.github/workflows/       CI e disparo do build do APK no repositório público
 ```
 
 Documentação complementar: [`DESIGN.md`](DESIGN.md), [`CHANGELOG.md`](CHANGELOG.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`system_map.json`](system_map.json), [`Notificações.md`](Notificações.md), [`STANDALONE_OFFLINE_SYNC_GUIDE.md`](STANDALONE_OFFLINE_SYNC_GUIDE.md).

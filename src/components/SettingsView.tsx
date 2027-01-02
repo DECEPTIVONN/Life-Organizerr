@@ -1,4 +1,5 @@
 import { apiFetch, isNativeApp, getApiOrigin } from '../utils/apiUrl';
+import { isDemoAccount } from '../utils/demoAccount';
 import React, { useState, useEffect } from 'react';
 import { requestNotificationPermission, sendSystemNotification } from '../lib/notificationHelper';
 import { NotificationSettings } from './NotificationSettings';
@@ -95,7 +96,7 @@ import {
 
 export type { ConnectedDevice };
 
-const LATEST_GITHUB_APK_URL = 'https://github.com/DECEPTIVONN/Life-Organizerr/releases/download/android-latest/planner-latest.apk';
+const LATEST_GITHUB_APK_URL = 'https://github.com/DECEPTIVONN/Life-Organizer-APK/releases/download/android-latest/planner-latest.apk';
 
 function isMobileBrowser(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -937,14 +938,16 @@ export default function SettingsView({
       formattedHandle = `@${formattedHandle}`;
     }
     
-    setUserName(editName.trim() || 'Nando');
+    const fallbackName = isDemoAccount() ? 'Nando' : '';
+    const fallbackHandle = isDemoAccount() ? '@nando_mbc' : '@usuario';
+    setUserName(editName.trim() || fallbackName);
     setUserPhoto(editPhoto.trim());
-    setUserHandle(formattedHandle || '@nando_mbc');
+    setUserHandle(formattedHandle || fallbackHandle);
     setUserEmail(editEmail.trim());
     
-    localStorage.setItem('mbc_userName', editName.trim() || 'Nando');
+    localStorage.setItem('mbc_userName', editName.trim() || fallbackName);
     localStorage.setItem('mbc_userPhoto', editPhoto.trim());
-    localStorage.setItem('mbc_userHandle', formattedHandle || '@nando_mbc');
+    localStorage.setItem('mbc_userHandle', formattedHandle || fallbackHandle);
     localStorage.setItem('mbc_userEmail', editEmail.trim());
     
     addXp(30);

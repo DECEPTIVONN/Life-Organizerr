@@ -1,5 +1,5 @@
 // Service Worker for Life Organizer PWA (Offline & Background Notification/Alarm Support)
-const CACHE_NAME = 'life-organizer-pwa-v8';
+const CACHE_NAME = 'life-organizer-pwa-v9';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

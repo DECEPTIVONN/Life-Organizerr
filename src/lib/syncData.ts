@@ -100,8 +100,6 @@ export const ACCOUNT_DATA_LOCALSTORAGE_KEYS: readonly string[] = [
   'mbc_focus_training_date',
   'mbc_userBio',
   'mbc_userArchetype',
-  'mbc_agent_conversations',
-  'mbc_auto_prompts',
   'planner_template_gratitude',
   'planner_template_decretos',
   'planner_template_oracao',

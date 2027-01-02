@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { 
   User, 
   Mail, 
@@ -84,7 +85,7 @@ export default function ProfileView({
 }: ProfileViewProps) {
   // Bio state
   const [localBio, setLocalBio] = useState(() => {
-    return localStorage.getItem('mbc_userBio') || 'Consistência diária gera evolução constante.';
+    return localStorage.getItem('mbc_userBio') || (isDemoAccount() ? 'Consistência diária gera evolução constante.' : '');
   });
   const bio = propUserBio !== undefined ? propUserBio : localBio;
   const setBio = (newBio: string) => {
@@ -94,7 +95,7 @@ export default function ProfileView({
   
   // Custom archetype state
   const [localArchetype, setLocalArchetype] = useState(() => {
-    return localStorage.getItem('mbc_userArchetype') || 'estrategista';
+    return localStorage.getItem('mbc_userArchetype') || (isDemoAccount() ? 'estrategista' : '');
   });
   const activeArchetype = propUserArchetype !== undefined ? propUserArchetype : localArchetype;
   const setActiveArchetype = (newArch: string) => {
@@ -288,15 +289,17 @@ export default function ProfileView({
       formattedHandle = `@${formattedHandle}`;
     }
 
-    setUserName(editName.trim() || 'Nando');
+    const fallbackName = isDemoAccount() ? 'Nando' : '';
+    const fallbackHandle = isDemoAccount() ? '@nando_mbc' : '@usuario';
+    setUserName(editName.trim() || fallbackName);
     setUserPhoto(editPhoto.trim());
-    setUserHandle(formattedHandle || '@nando_mbc');
+    setUserHandle(formattedHandle || fallbackHandle);
     setUserEmail(editEmail.trim());
     setBio(editBio.trim());
 
-    localStorage.setItem('mbc_userName', editName.trim() || 'Nando');
+    localStorage.setItem('mbc_userName', editName.trim() || fallbackName);
     localStorage.setItem('mbc_userPhoto', editPhoto.trim());
-    localStorage.setItem('mbc_userHandle', formattedHandle || '@nando_mbc');
+    localStorage.setItem('mbc_userHandle', formattedHandle || fallbackHandle);
     localStorage.setItem('mbc_userEmail', editEmail.trim());
     localStorage.setItem('mbc_userBio', editBio.trim());
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { 
   DollarSign, 
   Plus, 
@@ -378,12 +379,12 @@ export default function FinancesView({
     } catch (e) {
       console.error(e);
     }
-    return [
+    return isDemoAccount() ? [
       { id: 'acc-1', name: 'Conta Corrente Principal', bank: 'Itaú Personnalité', type: 'Corrente', balance: 14820.50, color: '#f97316', iconBg: 'bg-orange-500/10' },
       { id: 'acc-2', name: 'Reserva & Rendimento', bank: 'Nubank', type: 'Pagamentos / C200', balance: 28450.00, color: '#a855f7', iconBg: 'bg-purple-500/10' },
       { id: 'acc-3', name: 'Conta Global & Investimentos', bank: 'Banco Inter', type: 'Investimentos', balance: 19200.00, color: '#f59e0b', iconBg: 'bg-amber-500/10' },
       { id: 'acc-4', name: 'Carteira Mercado Pago', bank: 'Mercado Pago', type: 'Carteira Digital', balance: 1850.30, color: '#06b6d4', iconBg: 'bg-cyan-500/10' }
-    ];
+    ] : [];
   });
   const accounts = propBankAccounts !== undefined ? propBankAccounts : localAccounts;
   const setAccounts = (action: React.SetStateAction<BankAccount[]>) => {
@@ -405,11 +406,11 @@ export default function FinancesView({
     } catch (e) {
       console.error(e);
     }
-    return [
+    return isDemoAccount() ? [
       { id: 'card-1', name: 'Nubank Ultravioleta', bank: 'Nubank', last4: '4829', brand: 'Mastercard Black', usedLimit: 3420.00, totalLimit: 25000.00, closingDay: 12, dueDay: 19, color: '#8b5cf6' },
       { id: 'card-2', name: 'Itaú Personnalité Black', bank: 'Itaú', last4: '9102', brand: 'Visa Infinite', usedLimit: 8900.50, totalLimit: 40000.00, closingDay: 25, dueDay: 2, color: '#ea580c' },
       { id: 'card-3', name: 'Inter Black Mastercard', bank: 'Banco Inter', last4: '1234', brand: 'Mastercard', usedLimit: 1200.00, totalLimit: 15000.00, closingDay: 5, dueDay: 12, color: '#d97706' }
-    ];
+    ] : [];
   });
   const creditCards = propCreditCards !== undefined ? propCreditCards : localCreditCards;
   const setCreditCards = (action: React.SetStateAction<CreditCardItem[]>) => {
@@ -530,7 +531,7 @@ export default function FinancesView({
     } catch (e) {
       console.error(e);
     }
-    return [
+    return isDemoAccount() ? [
       {
         id: 'debt-1',
         title: 'Financiamento Imobiliário (Caixa Econômica)',
@@ -575,7 +576,7 @@ export default function FinancesView({
           { id: 'p4', installmentNumber: 22, amountPaid: 1680.00, paidAt: '2026-07-22', notes: 'Pago com desconto de pontualidade de R$ 45,00.' }
         ]
       }
-    ];
+    ] : [];
   });
   const debts = propDebtItems !== undefined ? propDebtItems : localDebts;
   const setDebts = (action: React.SetStateAction<DebtItem[]>) => {
@@ -821,14 +822,14 @@ export default function FinancesView({
     } catch (e) {
       console.error(e);
     }
-    return [
+    return isDemoAccount() ? [
       { id: 'b-1', category: 'Alimentação', amount: 1500, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
       { id: 'b-2', category: 'Moradia', amount: 3200, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
       { id: 'b-3', category: 'Lazer', amount: 800, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
       { id: 'b-4', category: 'Transporte', amount: 600, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
       { id: 'b-5', category: 'Assinaturas', amount: 350, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
       { id: 'b-6', category: 'Outros', amount: 500, startYear: 2026, startMonth: 0, isRecurring: true, recurringType: 'always' },
-    ];
+    ] : [];
   });
   const budgetLimits = propBudgetLimits !== undefined ? propBudgetLimits : localBudgetLimits;
   const setBudgetLimits = (action: React.SetStateAction<BudgetLimit[]>) => {

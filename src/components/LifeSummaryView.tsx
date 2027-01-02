@@ -950,7 +950,7 @@ export default function LifeSummaryView({
   const [tips, setTips] = useState([
     { id: 'tip-1', text: 'Tirar 15 minutos para respiração guiada ou meditação transcendental hoje.', checked: false },
     { id: 'tip-2', text: 'Registrar todas as despesas diárias e manter o orçamento nos eixos.', checked: false },
-    { id: 'tip-3', text: 'Enviar uma mensagem curta de incentivo ou gratidão para Kelvyn ou Davi.', checked: false },
+    { id: 'tip-3', text: 'Enviar uma mensagem curta de incentivo ou gratidão para alguém especial.', checked: false },
     { id: 'tip-4', text: 'Treinar com foco máximo por 45 minutos (Cardio ou Musculação).', checked: false },
   ]);
 

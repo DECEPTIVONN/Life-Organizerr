@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { sendSystemNotification, requestNotificationPermission, isNativePlatform } from '../lib/notificationHelper';
 import { 
   CheckSquare, 
@@ -91,6 +92,39 @@ interface ChecklistViewProps {
 
 // Bible total chapters standard (1189 is standard for Protestant bible)
 const BIBLE_TOTAL_CHAPTERS = 1189;
+
+const computeBookDailyTarget = (tracker?: BookTracker): number => {
+  if (!tracker) return 0;
+  const explicitGoal = Number(tracker.dailyPagesGoal);
+  if (Number.isFinite(explicitGoal) && explicitGoal > 0) return Math.max(1, Math.round(explicitGoal));
+  const total = tracker.totalPages || 250;
+  const read = tracker.pagesRead || 0;
+  const remainingPages = Math.max(0, total - read);
+  if (remainingPages <= 0) return 0;
+  let daysElapsed = 0;
+  if (tracker.startedDate) {
+    const start = new Date(tracker.startedDate);
+    const today = new Date();
+    start.setHours(0, 0, 0, 0);
+    today.setHours(0, 0, 0, 0);
+    daysElapsed = Math.max(0, Math.floor((today.getTime() - start.getTime()) / 86400000));
+  }
+  const remainingDays = Math.max(1, (tracker.deadlineDays || 7) - daysElapsed);
+  return Math.max(1, Math.ceil(remainingPages / remainingDays));
+};
+
+const computeBibleDailyTarget = (tracker?: BibleTracker): number => {
+  if (!tracker) return 0;
+  const explicitGoal = Number(tracker.dailyPagesGoal);
+  if (Number.isFinite(explicitGoal) && explicitGoal > 0) return Math.max(1, Math.round(explicitGoal));
+  const vezes = tracker.vezesNoAno || 1;
+  const remainingChapters = Math.max(0, BIBLE_TOTAL_CHAPTERS * vezes - (tracker.capitulosJaLidos || 0));
+  if (remainingChapters <= 0) return 0;
+  const today = new Date();
+  const endOfYear = new Date(today.getFullYear(), 11, 31);
+  const daysRemainingInYear = Math.max(1, Math.ceil(Math.max(0, endOfYear.getTime() - today.getTime()) / 86400000));
+  return Math.max(1, Math.ceil(remainingChapters / daysRemainingInYear));
+};
 
 // Helper to get formatted local date (YYYY-MM-DD)
 const getTodayDateStr = () => {
@@ -225,17 +259,18 @@ export default function ChecklistView({
   const actualHabits = propHabits || localHabits;
   const actualSetHabits = propSetHabits || setLocalHabits;
 
-  // Guarantee that "Leitura semanal" and "Leitura da Bíblia" are registered as habits automatically
+  // Starter reading habits belong to the Test/Demo account only.
+  // New accounts must start with their own (empty) habits.
   useEffect(() => {
+    const demo = isDemoAccount();
     actualSetHabits(prevHabits => {
       let hasChanges = false;
       let nextHabits = [...prevHabits];
 
-      // Ensure Leitura semanal exists
       let bookHabit = nextHabits.find(h =>
         h.id === 'hab-leitura-semanal' || h.name.toLowerCase() === 'leitura semanal'
       );
-      if (!bookHabit) {
+      if (!bookHabit && demo) {
         bookHabit = {
           id: 'hab-leitura-semanal',
           name: 'Leitura semanal',
@@ -249,14 +284,13 @@ export default function ChecklistView({
         hasChanges = true;
       }
 
-      // Ensure Leitura da Bíblia exists
       let bibleHabit = nextHabits.find(h =>
         h.id === 'hab-leitura-biblia' ||
         h.name.toLowerCase() === 'leitura da bíblia' ||
         h.name.toLowerCase() === 'leitura da biblia' ||
         h.name.toLowerCase() === 'leitura bíblia'
       );
-      if (!bibleHabit) {
+      if (!bibleHabit && demo) {
         bibleHabit = {
           id: 'hab-leitura-biblia',
           name: 'Leitura da Bíblia',
@@ -270,9 +304,8 @@ export default function ChecklistView({
         hasChanges = true;
       }
 
-      // Synchronize reading history from bookTracker.history
-      if (bookTracker?.history && bookTracker.history.length > 0) {
-        const bookHistory = { ...bookHabit.history };
+      if (bookHabit && bookTracker?.history && bookTracker.history.length > 0) {
+        const bookHistory = { ...(bookHabit.history || {}) };
         let bookChanged = false;
         bookTracker.history.forEach(item => {
           if (item.date && item.pagesReadToday > 0 && !bookHistory[item.date]) {
@@ -286,9 +319,8 @@ export default function ChecklistView({
         }
       }
 
-      // Synchronize reading history from bibleTracker.history
-      if (bibleTracker?.history && bibleTracker.history.length > 0) {
-        const bibleHistory = { ...bibleHabit.history };
+      if (bibleHabit && bibleTracker?.history && bibleTracker.history.length > 0) {
+        const bibleHistory = { ...(bibleHabit.history || {}) };
         let bibleChanged = false;
         bibleTracker.history.forEach(item => {
           if (item.date && (item.chaptersReadToday > 0 || (item as any).chaptersRead > 0) && !bibleHistory[item.date]) {
@@ -349,6 +381,7 @@ export default function ChecklistView({
       console.error("Failed to parse mbc_grid_routine", e);
     }
 
+    if (!isDemoAccount()) return {};
     const defaultGridRoutine: Record<string, { text: string; color?: string; startTime?: string; endTime?: string; isWeeklyRecurring?: boolean; showInDailyMissions?: boolean; createdDate?: string; reminderTime?: string; subtasks?: SubTask[] }> = {};
     for (let d = 1; d <= 5; d++) {
       defaultGridRoutine[`07:00-${d}`] = { text: 'Acordar+Café', color: 'teal', startTime: '07:00', endTime: '08:00', isWeeklyRecurring: true, showInDailyMissions: true };
@@ -576,7 +609,7 @@ export default function ChecklistView({
     // Merge baseList (excluding any dynamic tasks that will be replaced) with dynamicRoutineTasks
     const finalTasks: DailyTask[] = [];
     baseList.forEach(t => {
-      if (!t.id.startsWith('grid-') && !t.id.startsWith('routine-') && !deletedIds.has(t.id)) {
+      if (!t.id.startsWith('grid-') && !t.id.startsWith('routine-') && t.id !== 'task-leitura' && t.id !== 'task-biblia' && !deletedIds.has(t.id)) {
         finalTasks.push(t);
       }
     });
@@ -587,8 +620,61 @@ export default function ChecklistView({
       }
     });
 
+    // Optional daily reading goals shown as Daily Missions tasks
+    const readingMissionTasks: DailyTask[] = [];
+    if (bookTracker?.showInDailyMissions && bookTracker.bookName && bookTracker.bookName.trim() && !deletedIds.has('task-leitura')) {
+      const target = computeBookDailyTarget(bookTracker);
+      if (target > 0) {
+        const existing = existingById.get('task-leitura');
+        const readOnDate = (bookTracker.history || [])
+          .filter(h => h.date === selectedDate)
+          .reduce((sum, h) => sum + (Number(h.pagesReadToday) || 0), 0);
+        readingMissionTasks.push({
+          id: 'task-leitura',
+          text: `Ler ${target} pág. do livro: ${bookTracker.bookName}`,
+          completed: existing ? existing.completed : readOnDate >= target,
+          xpReward: 25,
+          category: 'Leitura',
+          isRecurring: true,
+          period: 'geral',
+          createdDate: todayStr,
+          isRetroactive: existing?.isRetroactive,
+          completedRetroactively: existing?.completedRetroactively
+        });
+      }
+    }
+    if (bibleTracker?.showInDailyMissions && !deletedIds.has('task-biblia')) {
+      const hasPagesGoal = Number(bibleTracker.dailyPagesGoal) > 0;
+      const target = computeBibleDailyTarget(bibleTracker);
+      const vezes = bibleTracker.vezesNoAno || 1;
+      const remainingChapters = Math.max(0, BIBLE_TOTAL_CHAPTERS * vezes - (bibleTracker.capitulosJaLidos || 0));
+      if (target > 0 && (hasPagesGoal || remainingChapters > 0)) {
+        const existing = existingById.get('task-biblia');
+        const chaptersOnDate = (bibleTracker.history || [])
+          .filter(h => h.date === selectedDate)
+          .reduce((sum, h) => sum + (Number(h.chaptersReadToday) || 0), 0);
+        readingMissionTasks.push({
+          id: 'task-biblia',
+          text: hasPagesGoal ? `Ler ${target} pág. da Bíblia Sagrada` : `Ler ${target} cap. da Bíblia Sagrada`,
+          completed: existing ? existing.completed : (!hasPagesGoal && chaptersOnDate >= target),
+          xpReward: 25,
+          category: 'Espiritualidade',
+          isRecurring: true,
+          period: 'geral',
+          createdDate: todayStr,
+          isRetroactive: existing?.isRetroactive,
+          completedRetroactively: existing?.completedRetroactively
+        });
+      }
+    }
+    readingMissionTasks.forEach(rt => {
+      if (!deletedIds.has(rt.id) && !finalTasks.some(t => t.id === rt.id)) {
+        finalTasks.push(rt);
+      }
+    });
+
     return finalTasks;
-  }, [selectedDate, todayStr, dailyTasks, calendarNotes, gridRoutine, propRoutine]);
+  }, [selectedDate, todayStr, dailyTasks, calendarNotes, gridRoutine, propRoutine, bookTracker, bibleTracker]);
 
   // Automatically remove stale non-recurring tasks from dailyTasks when on today
   useEffect(() => {
@@ -876,6 +962,8 @@ export default function ChecklistView({
   const [bookFormTotalPages, setBookFormTotalPages] = useState<number | ''>(bookTracker?.totalPages || '');
   const [bookFormDeadline, setBookFormDeadline] = useState<number | ''>(bookTracker?.deadlineDays || '');
   const [bookFormPagesRead, setBookFormPagesRead] = useState<number | ''>(bookTracker?.pagesRead !== undefined ? bookTracker.pagesRead : '');
+  const [bookFormDailyPagesGoal, setBookFormDailyPagesGoal] = useState<number | ''>(bookTracker?.dailyPagesGoal || '');
+  const [bookFormShowInDailyMissions, setBookFormShowInDailyMissions] = useState<boolean>(!!bookTracker?.showInDailyMissions);
 
   const handleOpenNewBook = () => {
     setIsEditingCurrentBook(false);
@@ -883,6 +971,8 @@ export default function ChecklistView({
     setBookFormTotalPages('');
     setBookFormDeadline('');
     setBookFormPagesRead('');
+    setBookFormDailyPagesGoal('');
+    setBookFormShowInDailyMissions(false);
     setShowBookConfig(true);
     setShowBookSwitcherModal(false);
     setTimeout(() => {
@@ -896,6 +986,8 @@ export default function ChecklistView({
     setBookFormTotalPages(bookTracker?.totalPages || '');
     setBookFormDeadline(bookTracker?.deadlineDays || '');
     setBookFormPagesRead(bookTracker?.pagesRead !== undefined ? bookTracker.pagesRead : '');
+    setBookFormDailyPagesGoal(bookTracker?.dailyPagesGoal || '');
+    setBookFormShowInDailyMissions(!!bookTracker?.showInDailyMissions);
     setShowBookConfig(true);
     setTimeout(() => {
       bookFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -907,6 +999,8 @@ export default function ChecklistView({
   const [bibleFormVezes, setBibleFormVezes] = useState(bibleTracker?.vezesNoAno || 1);
   const [bibleFormCapitulos, setBibleFormCapitulos] = useState(bibleTracker?.capitulosPorDia || 4);
   const [bibleFormJaLidos, setBibleFormJaLidos] = useState(bibleTracker?.capitulosJaLidos || 0);
+  const [bibleFormDailyPagesGoal, setBibleFormDailyPagesGoal] = useState<number | ''>(bibleTracker?.dailyPagesGoal || '');
+  const [bibleFormShowInDailyMissions, setBibleFormShowInDailyMissions] = useState<boolean>(!!bibleTracker?.showInDailyMissions);
 
   // Daily Logging Input states
   const [pagesLoggedToday, setPagesLoggedToday] = useState('');
@@ -1145,8 +1239,11 @@ export default function ChecklistView({
 
     const remainingDays = Math.max(1, deadline - daysElapsed);
     
-    // Automatically adjusted target: ceil(remaining pages / remaining days)
-    const dailyTarget = Math.ceil(remainingPages / remainingDays);
+    // User-defined daily pages goal overrides the automatic estimate.
+    const explicitGoal = Number(bookTracker?.dailyPagesGoal);
+    const dailyTarget = remainingPages > 0 && Number.isFinite(explicitGoal) && explicitGoal > 0
+      ? Math.max(1, Math.round(explicitGoal))
+      : Math.ceil(remainingPages / remainingDays);
     const progressPercent = Math.min(100, Math.round((read / total) * 100));
 
     return {
@@ -1570,6 +1667,8 @@ export default function ChecklistView({
       deadlineDays: deadlineD,
       pagesRead: pRead,
       startedDate: isEditingCurrentBook && bookTracker?.startedDate ? bookTracker.startedDate : todayStr,
+      dailyPagesGoal: bookFormDailyPagesGoal === '' ? undefined : Math.max(1, Number(bookFormDailyPagesGoal)),
+      showInDailyMissions: bookFormShowInDailyMissions,
       history: isEditingCurrentBook && bookTracker?.history ? bookTracker.history : []
     };
 
@@ -1594,6 +1693,8 @@ export default function ChecklistView({
       setBookFormPagesRead('');
       setBookFormTotalPages('');
       setBookFormDeadline('');
+      setBookFormDailyPagesGoal('');
+      setBookFormShowInDailyMissions(false);
       setShowBookConfig(false);
       setIsEditingCurrentBook(false);
       addXp(100);
@@ -1807,6 +1908,8 @@ export default function ChecklistView({
       vezesNoAno: bibleFormMode === 'vezes' ? Number(bibleFormVezes) : undefined,
       capitulosPorDia: bibleFormMode === 'capitulos' ? Number(bibleFormCapitulos) : undefined,
       capitulosJaLidos: Number(bibleFormJaLidos) || 0,
+      dailyPagesGoal: bibleFormDailyPagesGoal === '' ? undefined : Math.max(1, Number(bibleFormDailyPagesGoal)),
+      showInDailyMissions: bibleFormShowInDailyMissions,
       chaptersReadToday: 0,
       lastReadDate: getTodayDateStr(),
       history: []
@@ -2484,6 +2587,12 @@ export default function ChecklistView({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  setBibleFormMode(bibleTracker?.capitulosPorDia ? 'capitulos' : 'vezes');
+                  setBibleFormVezes(bibleTracker?.vezesNoAno || 1);
+                  setBibleFormCapitulos(bibleTracker?.capitulosPorDia || 4);
+                  setBibleFormJaLidos(bibleTracker?.capitulosJaLidos || 0);
+                  setBibleFormDailyPagesGoal(bibleTracker?.dailyPagesGoal || '');
+                  setBibleFormShowInDailyMissions(!!bibleTracker?.showInDailyMissions);
                   setShowBibleConfig(true);
                 }}
                 className="task-bible-config-btn text-zinc-400 hover:text-white bg-zinc-800/60 hover:bg-zinc-750 p-1.5 rounded-lg transition-colors cursor-pointer flex items-center justify-center border border-zinc-750"
@@ -2679,6 +2788,31 @@ export default function ChecklistView({
                   />
                   <span className="text-[9px] text-gray-500 mt-1 block">Útil caso já tenha iniciado. Deixe em branco se vai começar agora.</span>
                 </div>
+
+                <div>
+                  <label className="text-[10px] text-zinc-400 block mb-1">Meta Diária de Leitura (páginas) — Opcional</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={bookFormDailyPagesGoal}
+                    onChange={(e) => setBookFormDailyPagesGoal(e.target.value === '' ? '' : Number(e.target.value))}
+                    placeholder="Ex: 20 (vazio = calcular pelo prazo)"
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500/50 font-mono"
+                  />
+                  <span className="text-[9px] text-gray-500 mt-1 block">Se preencher, esta meta substitui o cálculo automático pelo prazo.</span>
+                </div>
+
+                <label className="flex items-start gap-2 p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bookFormShowInDailyMissions}
+                    onChange={(e) => setBookFormShowInDailyMissions(e.target.checked)}
+                    className="mt-0.5 accent-orange-500"
+                  />
+                  <span className="text-[10px] text-zinc-300 leading-snug">
+                    Exibir meta diária de leitura como tarefa em <span className="text-orange-400 font-semibold">Missões Diárias</span>
+                  </span>
+                </label>
 
                 {/* Estimativa de páginas por dia */}
                 {(() => {
@@ -3097,6 +3231,31 @@ export default function ChecklistView({
                 />
                 <span className="text-[9px] text-gray-500 mt-1 block">O sistema adaptará a leitura diária restante para os {daysRemainingInYear} dias restantes no ano de 2026!</span>
               </div>
+
+              <div>
+                <label className="text-[10px] text-zinc-400 block mb-1">Meta Diária de Leitura (páginas) — Opcional</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={bibleFormDailyPagesGoal}
+                  onChange={(e) => setBibleFormDailyPagesGoal(e.target.value === '' ? '' : Number(e.target.value))}
+                  placeholder="Ex: 5 (vazio = capítulos do plano)"
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500/50 font-mono"
+                />
+                <span className="text-[9px] text-gray-500 mt-1 block">Se preencher, a meta em Missões Diárias será em páginas.</span>
+              </div>
+
+              <label className="flex items-start gap-2 p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bibleFormShowInDailyMissions}
+                  onChange={(e) => setBibleFormShowInDailyMissions(e.target.checked)}
+                  className="mt-0.5 accent-amber-500"
+                />
+                <span className="text-[10px] text-zinc-300 leading-snug">
+                  Exibir meta diária da Bíblia como tarefa em <span className="text-amber-400 font-semibold">Missões Diárias</span>
+                </span>
+              </label>
 
               <div className="flex justify-end gap-2 border-t border-zinc-900 pt-3">
                 <button

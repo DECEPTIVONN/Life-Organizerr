@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { 
   FileText, 
   CalendarDays, 
@@ -456,8 +457,8 @@ export default function AnuaisView({
         console.error('Failed to parse mbc_yearly_books', e);
       }
     }
-    // Seed some demo books
-    return [
+    // Seed some demo books (Test/Demo account only)
+    return isDemoAccount() ? [
       {
         id: 'book-1',
         year: 2026,
@@ -497,7 +498,7 @@ export default function AnuaisView({
         review: '',
         readingInterval: 'A iniciar'
       }
-    ];
+    ] : [];
   });
 
   const books = propBooks || localBooks;
@@ -877,7 +878,10 @@ export default function AnuaisView({
       const remainingPages = Math.max(0, total - read);
       if (remainingPages > 0) {
         const deadline = bookTracker.deadlineDays || 7;
-        const dailyTarget = Math.ceil(remainingPages / deadline);
+        const explicitGoal = Number(bookTracker.dailyPagesGoal);
+        const dailyTarget = Number.isFinite(explicitGoal) && explicitGoal > 0
+          ? Math.max(1, Math.round(explicitGoal))
+          : Math.ceil(remainingPages / deadline);
         list.push({
           id: 'task-leitura',
           text: `Ler ${dailyTarget} pág. do livro: ${bookTracker.bookName}`,
@@ -890,10 +894,14 @@ export default function AnuaisView({
     }
 
     // Add Bíblia task if bibleTracker is configured
-    if (bibleTracker && bibleTracker.capitulosPorDia && !deletedIds.includes('task-biblia')) {
+    if (bibleTracker && (bibleTracker.capitulosPorDia || Number(bibleTracker.dailyPagesGoal) > 0) && !deletedIds.includes('task-biblia')) {
+      const bibleGoal = Number(bibleTracker.dailyPagesGoal);
+      const hasPagesGoal = Number.isFinite(bibleGoal) && bibleGoal > 0;
       list.push({
         id: 'task-biblia',
-        text: `Ler ${bibleTracker.capitulosPorDia} cap. da Bíblia`,
+        text: hasPagesGoal
+          ? `Ler ${Math.max(1, Math.round(bibleGoal))} pág. da Bíblia Sagrada`
+          : `Ler ${bibleTracker.capitulosPorDia} cap. da Bíblia`,
         completed: false,
         xpReward: 25,
         category: 'Espiritualidade',

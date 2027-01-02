@@ -1,4 +1,5 @@
 // src/utils/streakStore.ts
+import { isDemoAccount } from './demoAccount';
 
 export interface CategoryStreak {
   id: 'checklist' | 'habits' | 'reading' | 'journal';
@@ -62,14 +63,16 @@ export interface StreakHubData {
 const STORAGE_KEY = 'mbc_streak_hub_v2';
 
 export const getDefaultStreakData = (): StreakHubData => {
+  const demo = isDemoAccount();
   const todayStr = new Date().toISOString().split('T')[0];
-  const storedStreak = parseInt(localStorage.getItem('mbc_streak') || '4', 10);
+  const storedRaw = localStorage.getItem('mbc_streak');
+  const storedStreak = parseInt(storedRaw ?? (demo ? '4' : '0'), 10);
 
   return {
     masterStreak: storedStreak,
-    bestMasterStreak: Math.max(storedStreak, 12),
-    streakFreezes: 2,
-    maxFreezes: 3,
+    bestMasterStreak: demo ? Math.max(storedStreak, 12) : storedStreak,
+    streakFreezes: demo ? 2 : 0,
+    maxFreezes: demo ? 3 : 0,
     freezeUsedDates: [],
     recoveryAvailable: false,
     claimedMilestones: storedStreak >= 3 ? ['m3'] : [],
@@ -78,7 +81,7 @@ export const getDefaultStreakData = (): StreakHubData => {
       title: 'Semana Inabalável: 5/5 Vitórias',
       description: 'Mantenha a ofensiva ativa por pelo menos 5 dias nesta semana',
       targetCount: 5,
-      currentCount: Math.min(storedStreak, 4),
+      currentCount: demo ? Math.min(storedStreak, 4) : 0,
       xpReward: 350,
       freezeReward: 1,
       claimed: false,
@@ -90,28 +93,28 @@ export const getDefaultStreakData = (): StreakHubData => {
         name: 'Missões Diárias',
         description: 'Checklist e tarefas diárias concluídas',
         currentStreak: storedStreak,
-        bestStreak: Math.max(storedStreak, 10),
-        lastActiveDate: todayStr,
-        completedToday: true,
+        bestStreak: demo ? Math.max(storedStreak, 10) : storedStreak,
+        lastActiveDate: storedStreak > 0 ? todayStr : '',
+        completedToday: demo,
         color: 'from-orange-500 to-amber-500'
       },
       habits: {
         id: 'habits',
         name: 'Hábitos Frequentes',
         description: 'Execução de rotinas e bons hábitos',
-        currentStreak: Math.max(1, storedStreak - 1),
-        bestStreak: 8,
-        lastActiveDate: todayStr,
-        completedToday: true,
+        currentStreak: demo ? Math.max(1, storedStreak - 1) : 0,
+        bestStreak: demo ? 8 : 0,
+        lastActiveDate: demo ? todayStr : '',
+        completedToday: demo,
         color: 'from-emerald-500 to-teal-500'
       },
       reading: {
         id: 'reading',
         name: 'Leitura & Estudos',
         description: 'Páginas lidas de livros ou leitura bíblica',
-        currentStreak: 3,
-        bestStreak: 7,
-        lastActiveDate: todayStr,
+        currentStreak: demo ? 3 : 0,
+        bestStreak: demo ? 7 : 0,
+        lastActiveDate: demo ? todayStr : '',
         completedToday: false,
         color: 'from-blue-500 to-cyan-500'
       },
@@ -119,10 +122,10 @@ export const getDefaultStreakData = (): StreakHubData => {
         id: 'journal',
         name: 'Meu Dia',
         description: 'Reflexões, gratidões e orações diárias',
-        currentStreak: 5,
-        bestStreak: 14,
-        lastActiveDate: todayStr,
-        completedToday: true,
+        currentStreak: demo ? 5 : 0,
+        bestStreak: demo ? 14 : 0,
+        lastActiveDate: demo ? todayStr : '',
+        completedToday: demo,
         color: 'from-purple-500 to-pink-500'
       }
     }

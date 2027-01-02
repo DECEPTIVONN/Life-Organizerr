@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { isDemoAccount } from '../utils/demoAccount';
 import { 
   PiggyBank, 
   TrendingUp, 
@@ -137,7 +138,7 @@ export default function InvestmentsPlanner({
         console.error(e);
       }
     }
-    return [
+    return isDemoAccount() ? [
       {
         id: 'tx-1',
         type: 'Aporte',
@@ -178,7 +179,7 @@ export default function InvestmentsPlanner({
         date: '2026-07-10',
         notes: 'Dividendo Petrobras'
       }
-    ];
+    ] : [];
   });
 
   const investmentTransactions = propInvestmentTransactions !== undefined ? propInvestmentTransactions : localInvestmentTransactions;
@@ -599,6 +600,7 @@ export default function InvestmentsPlanner({
     });
 
     if (totalVal === 0) {
+      if (!isDemoAccount()) return [];
       return [
         { key: 'Fundos de Investimento', value: 990.47, cost: 898.84, percentage: 95.19, assetsCount: 1, assets: [], color: '#2563eb' },
         { key: 'Conta Investimento', value: 50.00, cost: 50.00, percentage: 4.81, assetsCount: 1, assets: [], color: '#eab308' }

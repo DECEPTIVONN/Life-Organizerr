@@ -75,6 +75,7 @@ public class TimerForegroundService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable tickRunnable;
     private String foregroundId = null;
+    private boolean foregroundActive = false;
 
     private static class TimerItem {
         String id = "";
@@ -179,52 +180,61 @@ public class TimerForegroundService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        ensureChannels();
-        loadState();
+        try {
+            ensureChannels();
+            loadState();
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        String action = intent != null ? intent.getAction() : null;
+        try {
+            String action = intent != null ? intent.getAction() : null;
 
-        if (ACTION_SYNC.equals(action)) {
-            String specs = intent != null ? intent.getStringExtra(EXTRA_SPECS) : null;
-            reconcile(parseSpecs(specs));
+            if (ACTION_SYNC.equals(action)) {
+                String specs = intent != null ? intent.getStringExtra(EXTRA_SPECS) : null;
+                reconcile(parseSpecs(specs));
+                if (timers.isEmpty()) {
+                    shutdown();
+                    return START_NOT_STICKY;
+                }
+                enterForegroundAndTick();
+                return START_STICKY;
+            }
+
+            if (ACTION_CONTROL.equals(action)) {
+                String timerId = intent != null ? intent.getStringExtra(EXTRA_TIMER_ID) : null;
+                String control = intent != null ? intent.getStringExtra(EXTRA_CONTROL) : null;
+                handleControl(timerId, control);
+                if (timers.isEmpty()) {
+                    shutdown();
+                    return START_NOT_STICKY;
+                }
+                enterForegroundAndTick();
+                return START_STICKY;
+            }
+
+            // ACTION_WAKE, START_STICKY restart (null intent) or unknown action.
+            if (timers.isEmpty()) {
+                loadState();
+            }
+            if (!timers.isEmpty()) {
+                if (processDue(System.currentTimeMillis())) {
+                    persist();
+                }
+            }
             if (timers.isEmpty()) {
                 shutdown();
                 return START_NOT_STICKY;
             }
             enterForegroundAndTick();
             return START_STICKY;
-        }
-
-        if (ACTION_CONTROL.equals(action)) {
-            String timerId = intent != null ? intent.getStringExtra(EXTRA_TIMER_ID) : null;
-            String control = intent != null ? intent.getStringExtra(EXTRA_CONTROL) : null;
-            handleControl(timerId, control);
-            if (timers.isEmpty()) {
-                shutdown();
-                return START_NOT_STICKY;
-            }
-            enterForegroundAndTick();
-            return START_STICKY;
-        }
-
-        // ACTION_WAKE, START_STICKY restart (null intent) or unknown action.
-        if (timers.isEmpty()) {
-            loadState();
-        }
-        if (!timers.isEmpty()) {
-            if (processDue(System.currentTimeMillis())) {
-                persist();
-            }
-        }
-        if (timers.isEmpty()) {
+        } catch (Throwable err) {
+            // Never let a timer/service error crash the app process.
             shutdown();
             return START_NOT_STICKY;
         }
-        enterForegroundAndTick();
-        return START_STICKY;
     }
 
     @Override
@@ -335,29 +345,34 @@ public class TimerForegroundService extends Service {
     }
 
     private void onTick() {
-        if (timers.isEmpty()) {
-            shutdown();
-            return;
-        }
-        long now = System.currentTimeMillis();
-        boolean changed = processDue(now);
-        if (timers.isEmpty()) {
-            persist();
-            shutdown();
-            return;
-        }
-        boolean anyRunning = hasRunningTimer();
-        if (anyRunning || changed) {
-            renderAll();
-        }
-        if (changed) {
-            persist();
-            scheduleWake();
-        }
-        if (anyRunning) {
-            scheduleNextTick();
-        } else {
+        try {
+            if (timers.isEmpty()) {
+                shutdown();
+                return;
+            }
+            long now = System.currentTimeMillis();
+            boolean changed = processDue(now);
+            if (timers.isEmpty()) {
+                persist();
+                shutdown();
+                return;
+            }
+            boolean anyRunning = hasRunningTimer();
+            if (anyRunning || changed) {
+                renderAll();
+            }
+            if (changed) {
+                persist();
+                scheduleWake();
+            }
+            if (anyRunning) {
+                scheduleNextTick();
+            } else {
+                stopTicker();
+            }
+        } catch (Throwable err) {
             stopTicker();
+            stopSelf();
         }
     }
 
@@ -370,16 +385,11 @@ public class TimerForegroundService extends Service {
         Notification primaryNotification = buildLiveNotification(primary);
 
         if (!primary.id.equals(foregroundId)) {
-            try {
-                int type = Build.VERSION.SDK_INT >= 34
-                    ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                    : 0;
-                ServiceCompat.startForeground(this, primaryNotifId, primaryNotification, type);
-            } catch (Exception err) {
-                try {
-                    startForeground(primaryNotifId, primaryNotification);
-                } catch (Exception ignored) {
-                }
+            if (!startForegroundSafely(primaryNotifId, primaryNotification)) {
+                // Without a valid foreground notification Android would crash the
+                // app after startForegroundService(); stop cleanly instead.
+                stopSelf();
+                return;
             }
             if (foregroundId != null && !foregroundId.equals(primary.id)) {
                 try {
@@ -401,6 +411,47 @@ public class TimerForegroundService extends Service {
                 nm.notify(liveNotifId(t.id), buildLiveNotification(t));
             } catch (Exception ignored) {
             }
+        }
+    }
+
+    private boolean startForegroundSafely(int notificationId, Notification notification) {
+        try {
+            int type = Build.VERSION.SDK_INT >= 34
+                ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                : 0;
+            ServiceCompat.startForeground(this, notificationId, notification, type);
+            foregroundActive = true;
+            return true;
+        } catch (Throwable firstErr) {
+            try {
+                startForeground(notificationId, notification);
+                foregroundActive = true;
+                return true;
+            } catch (Throwable ignored) {
+                foregroundActive = false;
+                return false;
+            }
+        }
+    }
+
+    private Notification buildPlaceholderNotification() {
+        return new NotificationCompat.Builder(this, CHANNEL_LIVE)
+            .setSmallIcon(R.drawable.ic_stat_planner)
+            .setContentTitle("Life Organizer")
+            .setContentText("Atualizando timers...")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .build();
+    }
+
+    private void ensureForegroundForStop() {
+        if (foregroundActive) return;
+        try {
+            startForegroundSafely(LIVE_NOTIF_BASE, buildPlaceholderNotification());
+        } catch (Throwable ignored) {
         }
     }
 
@@ -767,6 +818,9 @@ public class TimerForegroundService extends Service {
     }
 
     private void shutdown() {
+        // If the service was started with startForegroundService(), Android requires
+        // startForeground() before stopping; otherwise it kills the app process.
+        ensureForegroundForStop();
         stopTicker();
         cancelWake();
         NotificationManagerCompat nm = NotificationManagerCompat.from(this);
@@ -785,8 +839,9 @@ public class TimerForegroundService extends Service {
         }
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
+        foregroundActive = false;
         stopSelf();
     }
 

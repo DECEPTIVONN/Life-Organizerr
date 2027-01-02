@@ -11,6 +11,7 @@ interface AppLoadingScreenProps {
   loadingScreenHorizontalImage?: string;
   syncStatus?: 'idle' | 'syncing' | 'synced' | 'error';
   isUnlockFlow?: boolean;
+  ready?: boolean;
   onComplete: () => void;
   minDurationMs?: number;
 }
@@ -30,11 +31,14 @@ export default function AppLoadingScreen({
   loadingScreenHorizontalImage,
   syncStatus = 'synced',
   isUnlockFlow = false,
+  ready = true,
   onComplete,
   minDurationMs = 1400,
 }: AppLoadingScreenProps) {
   const [progress, setProgress] = useState(0);
   const [bgLoaded, setBgLoaded] = useState(false);
+  const [bgSettled, setBgSettled] = useState(false);
+  const [progressDone, setProgressDone] = useState(false);
   const [isNative] = useState<boolean>(() => isNativeRuntime());
   const [isPortrait, setIsPortrait] = useState(() => {
     if (typeof window === 'undefined') return false;
@@ -43,6 +47,7 @@ export default function AppLoadingScreen({
 
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const completedRef = useRef(false);
 
   // Track orientation changes in real time
   useEffect(() => {
@@ -65,7 +70,6 @@ export default function AppLoadingScreen({
     const start = performance.now();
     let raf = 0;
     let lastPct = -1;
-    let finished = false;
 
     const tick = (now: number) => {
       const linear = Math.min(1, Math.max(0, (now - start) / duration));
@@ -76,10 +80,7 @@ export default function AppLoadingScreen({
         setProgress(pct);
       }
       if (linear >= 1) {
-        if (!finished) {
-          finished = true;
-          window.setTimeout(() => onCompleteRef.current(), 60);
-        }
+        setProgressDone(true);
         return;
       }
       raf = requestAnimationFrame(tick);
@@ -94,9 +95,48 @@ export default function AppLoadingScreen({
     ? (loadingScreenVerticalImage || loadingScreenHorizontalImage || defaultLoadingVertical)
     : (loadingScreenHorizontalImage || loadingScreenVerticalImage || defaultLoadingHorizontal);
 
+  // Wait for the splash image to load (or fail) before leaving the screen.
+  useEffect(() => {
+    setBgLoaded(false);
+    setBgSettled(false);
+    if (!activeBgImage) {
+      setBgSettled(true);
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    const finish = () => {
+      if (cancelled) return;
+      setBgSettled(true);
+    };
+    img.onload = finish;
+    img.onerror = finish;
+    img.src = activeBgImage;
+    const timeout = window.setTimeout(finish, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeout);
+      img.onload = null;
+      img.onerror = null;
+    };
+  }, [activeBgImage]);
+
+  // Only finish after progress, app readiness and the background image settle.
+  useEffect(() => {
+    if (!progressDone || !ready || !bgSettled || completedRef.current) return;
+    const timeout = window.setTimeout(() => {
+      if (completedRef.current) return;
+      completedRef.current = true;
+      onCompleteRef.current();
+    }, 80);
+    return () => window.clearTimeout(timeout);
+  }, [progressDone, ready, bgSettled]);
+
   const exitAnimation = isNative
     ? { opacity: 0 }
     : { opacity: 0, scale: 0.99, filter: 'blur(6px)' };
+
+  const isFullyReady = progressDone && ready && bgSettled;
 
   return (
     <motion.div
@@ -135,10 +175,15 @@ export default function AppLoadingScreen({
         {/* Status Line */}
         <div className="w-full flex items-center justify-between text-[11px] md:text-xs font-mono tracking-tight text-zinc-300 px-4 sm:px-6 md:px-8 lg:px-10 drop-shadow-md">
           <span className="flex items-center gap-2">
-            {progress >= 100 ? (
+            {isFullyReady ? (
               <>
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                 <span className="text-zinc-200 font-semibold">Sincronizado</span>
+              </>
+            ) : !ready ? (
+              <>
+                <Cloud className="w-4 h-4 animate-pulse" style={{ color: 'var(--color-orange-400, #fb923c)' }} />
+                <span className="text-zinc-200">Carregando recursos...</span>
               </>
             ) : syncStatus === 'error' ? (
               <>

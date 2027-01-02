@@ -290,7 +290,10 @@ export default function CalendarView({
         }
         const deadline = bookTracker.deadlineDays || 7;
         const remainingDays = Math.max(1, deadline - daysElapsed);
-        const dailyTarget = Math.ceil(remainingPages / remainingDays);
+        const explicitGoal = Number(bookTracker.dailyPagesGoal);
+        const dailyTarget = Number.isFinite(explicitGoal) && explicitGoal > 0
+          ? Math.max(1, Math.round(explicitGoal))
+          : Math.ceil(remainingPages / remainingDays);
 
         list.push({
           id: 'task-leitura',
@@ -306,21 +309,27 @@ export default function CalendarView({
 
     // Add Bíblia task if bibleTracker is configured
     if (bibleTracker && !deletedIds.includes('task-biblia')) {
+      const bibleGoal = Number(bibleTracker.dailyPagesGoal);
+      const hasPagesGoal = Number.isFinite(bibleGoal) && bibleGoal > 0;
       const vezes = bibleTracker.vezesNoAno || 1;
       const jaLidos = bibleTracker.capitulosJaLidos || 0;
       const totalToRead = BIBLE_TOTAL_CHAPTERS * vezes;
       const remainingChapters = Math.max(0, totalToRead - jaLidos);
-      if (remainingChapters > 0) {
+      if (hasPagesGoal || remainingChapters > 0) {
         // Calculate adapted target based on remaining days of the year
         const today = new Date();
         const endOfYear = new Date(today.getFullYear(), 11, 31);
         const diffTime = Math.max(0, endOfYear.getTime() - today.getTime());
         const daysRemainingInYear = Math.max(1, Math.ceil(diffTime / (1000 * 60 * 60 * 24)));
-        const adaptedDailyTarget = Math.max(1, Math.ceil(remainingChapters / daysRemainingInYear));
+        const adaptedDailyTarget = hasPagesGoal
+          ? Math.max(1, Math.round(bibleGoal))
+          : Math.max(1, Math.ceil(remainingChapters / daysRemainingInYear));
 
         list.push({
           id: 'task-biblia',
-          text: `Ler ${adaptedDailyTarget} cap. da Bíblia Sagrada`,
+          text: hasPagesGoal
+            ? `Ler ${adaptedDailyTarget} pág. da Bíblia Sagrada`
+            : `Ler ${adaptedDailyTarget} cap. da Bíblia Sagrada`,
           completed: false,
           xpReward: 25,
           category: 'Espiritualidade',
@@ -706,7 +715,10 @@ export default function CalendarView({
     }
 
     const remainingDays = Math.max(1, deadline - daysElapsed);
-    const dailyTarget = Math.ceil(remainingPages / remainingDays);
+    const explicitGoal = Number(bookTracker?.dailyPagesGoal);
+    const dailyTarget = remainingPages > 0 && Number.isFinite(explicitGoal) && explicitGoal > 0
+      ? Math.max(1, Math.round(explicitGoal))
+      : Math.ceil(remainingPages / remainingDays);
     const progressPercent = total > 0 ? Math.min(100, Math.round((read / total) * 100)) : 0;
 
     return {

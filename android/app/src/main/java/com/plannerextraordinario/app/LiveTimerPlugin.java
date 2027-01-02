@@ -60,7 +60,7 @@ public class LiveTimerPlugin extends Plugin {
                 ContextCompat.RECEIVER_NOT_EXPORTED
             );
             receiverRegistered = true;
-        } catch (Exception ignored) {
+        } catch (Throwable ignored) {
         }
     }
 
@@ -97,8 +97,8 @@ public class LiveTimerPlugin extends Plugin {
             intent.setAction(TimerForegroundService.ACTION_SYNC);
             intent.putExtra(TimerForegroundService.EXTRA_SPECS, specs);
             if ("[]".equals(specs)) {
-                // Stops a running service when there are no active timers.
-                ctx.startService(intent);
+                // No active timers: never start the service just to stop it.
+                ctx.stopService(intent);
             } else {
                 ContextCompat.startForegroundService(ctx, intent);
             }
@@ -114,7 +114,7 @@ public class LiveTimerPlugin extends Plugin {
         JSObject ret = new JSObject();
         try {
             ret.put("actions", TimerForegroundService.drainPendingEvents(getContext()));
-        } catch (Exception err) {
+        } catch (Throwable err) {
             ret.put("actions", new JSArray());
         }
         call.resolve(ret);

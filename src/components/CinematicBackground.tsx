@@ -122,15 +122,6 @@ const TAB_PALETTES: Record<string, {
     lightCore: 'rgba(161, 161, 170, 0.04)',
     lightHalo: 'rgba(113, 113, 122, 0.02)',
   },
-  agentes: {
-    core: 'rgba(14, 165, 233, 0.12)', // Intelligence Cyan
-    halo: 'rgba(20, 184, 166, 0.07)',
-    accent: 'rgba(56, 189, 248, 0.04)',
-    orb1: 'rgba(14, 165, 233, 0.08)',
-    orb2: 'rgba(20, 184, 166, 0.05)',
-    lightCore: 'rgba(14, 165, 233, 0.045)',
-    lightHalo: 'rgba(20, 184, 166, 0.02)',
-  },
   configuracoes: {
     core: 'rgba(113, 113, 122, 0.10)', // Titanium Minimalist
     halo: 'rgba(82, 82, 91, 0.05)',

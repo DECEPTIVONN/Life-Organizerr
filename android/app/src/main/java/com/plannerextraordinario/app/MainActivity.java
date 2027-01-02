@@ -13,7 +13,10 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(FullscreenPlugin.class);
-        registerPlugin(LiveTimerPlugin.class);
+        try {
+            registerPlugin(LiveTimerPlugin.class);
+        } catch (Throwable ignored) {
+        }
         super.onCreate(savedInstanceState);
         configureWebViewPerformance();
         FullscreenPlugin.applyIfAutoEnabled(this);

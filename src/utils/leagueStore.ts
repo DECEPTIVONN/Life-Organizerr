@@ -1,4 +1,5 @@
 // src/utils/leagueStore.ts
+import { isDemoAccount } from './demoAccount';
 
 export interface League {
   id: string;
@@ -126,8 +127,8 @@ export function loadLeagueState(): UserLeagueState {
   return {
     weeklyLeagueIndex: 0, // Starts in Bronze
     monthlyLeagueIndex: 0, // Starts in Bronze
-    userWeeklyXP: 121,
-    userMonthlyXP: 480,
+    userWeeklyXP: isDemoAccount() ? 121 : 0,
+    userMonthlyXP: isDemoAccount() ? 480 : 0,
     lastXPUpdateDate: nowStr,
     weeklyCycleStartDate: nowStr,
     monthlyCycleStartDate: nowStr,
